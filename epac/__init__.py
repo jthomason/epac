@@ -1,42 +1,45 @@
-"""
-EPAC – Expert-Planner-Actor-Critic Framework
-=============================================
+"""EPAC — Expert-Planner-Actor-Critic iterative refinement plugin for Hermes Agent."""
 
-An open-source Python SDK for building enterprise-grade agentic AI pipelines
-with governed, auditable, human-in-the-loop workflows.
-
-Pattern: Expert → Planner → Actor ⇌ Critic → Expert
-
-Usage::
-
-    from epac import EPACPipeline, EPACConfig
-    from epac.roles import ExpertRole, PlannerRole, ActorRole, CriticRole
-
-    config = EPACConfig(llm_model="openai/gpt-4o")
-    pipeline = EPACPipeline(config=config)
-    result = await pipeline.run(goal="Add OAuth2 login to the user service")
-"""
-
-from epac.artifacts import EPACSpec, EPACPlan, EPACImplementation, EPACReview
-from epac.pipeline import EPACPipeline, EPACConfig, EPACResult
-from epac.state import EPACState, StageStatus, RiskLevel, AutonomyLevel
+from .config import EPACSettings, StageConfig, StageRoster, resolve_settings, save_project_config
+from .engine import EPACEngine
+from .models import (
+    ActorOutput,
+    CriticVerdict,
+    CritiqueArtifact,
+    CritiqueFinding,
+    FindingSeverity,
+    GuidanceVersion,
+    PlanArtifact,
+    RefinementEvent,
+    RunPhase,
+    RunState,
+    RunStatus,
+    StageProvenance,
+)
+from .plugin import register
+from .store import EPACStore
 
 __all__ = [
-    # Artifacts
-    "EPACSpec",
-    "EPACPlan",
-    "EPACImplementation",
-    "EPACReview",
-    # Pipeline
-    "EPACPipeline",
-    "EPACConfig",
-    "EPACResult",
-    # State
-    "EPACState",
-    "StageStatus",
-    "RiskLevel",
-    "AutonomyLevel",
+    "ActorOutput",
+    "CriticVerdict",
+    "CritiqueArtifact",
+    "CritiqueFinding",
+    "EPACEngine",
+    "EPACSettings",
+    "EPACStore",
+    "FindingSeverity",
+    "GuidanceVersion",
+    "PlanArtifact",
+    "RefinementEvent",
+    "RunPhase",
+    "RunState",
+    "RunStatus",
+    "StageConfig",
+    "StageProvenance",
+    "StageRoster",
+    "register",
+    "resolve_settings",
+    "save_project_config",
 ]
 
-__version__ = "0.1.4"
-__author__ = "James Thomason"
+__version__ = "1.0.0"

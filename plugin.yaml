@@ -1,0 +1,55 @@
+name: epac
+version: 1.0.0
+manifest_version: 2
+api_version: 1
+description: "Expert-Planner-Actor-Critic iterative refinement plugin with human or LLM seats"
+author: "James Thomason (jthomason)"
+license: Apache-2.0
+homepage: "https://github.com/jthomason/epac"
+tags: [agentic, workflow, review, orchestration, epac]
+platforms:
+  - linux
+  - macos
+  - windows
+python_dependencies:
+  - "pydantic>=2.6,<3"
+  - "pyyaml>=6.0,<7"
+provides_tools:
+  - epac_start
+  - epac_steer
+  - epac_inspect
+provides_hooks:
+  - pre_tool_call
+  - post_tool_call
+capabilities:
+  - llm.provider_override
+  - llm.model_override
+config_schema:
+  track:
+    type: str
+    default: "auto"
+    description: "Workspace track: auto | code | doc"
+  worktree:
+    type: bool
+    default: true
+    description: "Use an isolated git worktree branch for code runs"
+  plan_max_rounds:
+    type: int
+    default: 2
+    description: "Max Planner <-> Critic rounds per cycle"
+  actor_max_rounds:
+    type: int
+    default: 4
+    description: "Max Actor <-> Critic rounds per cycle"
+  replan_max_rounds:
+    type: int
+    default: 2
+    description: "Max Critic -> Planner replan cycles per Expert guidance pass"
+  scanners:
+    type: list
+    default: []
+    description: "Optional Critic scanners (bandit, semgrep, sarif)"
+  stages:
+    type: dict
+    default: {}
+    description: "Default per-stage performer configuration (expert, planner, actor, critic)"

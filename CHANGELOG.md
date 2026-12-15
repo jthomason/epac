@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.0.0] — 2026-12-15
+
+### Changed (Hermes Agent Native Plugin Architecture)
+- Replaced the legacy LangGraph + LiteLLM SDK (preserved under git tag `v0.1.4-langgraph`) with a native Hermes Agent Manifest v2 plugin (`plugin.yaml` + `register(ctx)`).
+- Every stage (`expert`, `planner`, `actor`, `critic`) is independently configurable as `human` or any LLM/runner (`agent`, `fast`, `cli`), with live mid-run `/epac swap`.
+- Added Critic refinement at every stage (`Planner <-> Critic`, `Actor <-> Critic`, and automatic `REPLAN` back to Planner on structural flaws or repeated `MUST_FIX` stalls).
+- Replaced 9-question spec forms with verbatim Expert guidance pinned as the North Star across every stage, natural-language steering, and zero-JSON human seats.
+- Added conversational Hermes surfaces: 3 lean tools (`epac_start`, `epac_steer`, `epac_inspect`), compact system prompt hint + bundled `epac:epac` skill, `/epac` slash command, `hermes epac` operator CLI, `@epac:latest` context reference, and interactive Hermes Desktop `::preview` loop card.
+- Added 3-layer config precedence (per-run overrides -> per-project `.epac.yaml` -> global plugin settings).
+- Added isolated run-scoped git worktrees (`code` track) and versioned Markdown redline folders (`doc` track) backed by durable profile-scoped SQLite (`plugin_db("epac")`).
+- Added mechanical `pre_tool_call` role-boundary enforcement (read-only Planner/Critic, workspace containment and `.github/workflows` protection for Actor, recursion blocking inside workers) and `post_tool_call` audit logging.
+
 ## [0.1.4] — 2026-05-01
 
 ### Changed (quality-first reframe)

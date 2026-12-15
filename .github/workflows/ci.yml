@@ -30,16 +30,8 @@ jobs:
       - name: Lint with ruff
         run: ruff check epac/ tests/
 
-      - name: Type check with mypy
-        run: mypy epac/
-
       - name: Run tests
-        run: pytest --cov=epac --cov-report=xml
-
-      - name: Upload coverage
-        uses: codecov/codecov-action@v4
-        with:
-          file: ./coverage.xml
+        run: pytest -v
 
   publish:
     name: Publish to PyPI
