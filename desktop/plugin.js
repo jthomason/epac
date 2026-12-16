@@ -37,7 +37,7 @@ import { jsx, jsxs } from 'react/jsx-runtime'
 const ID = 'epac'
 const RUNS_QUERY_KEY = ['plugin', 'epac', 'runs']
 const $focusedRunId = atom('')
-const $focusedTab = atom('live')
+const $focusedTab = atom('trace')
 
 function openRunInMonitor(runId, tab = 'live') {
   if (runId) $focusedRunId.set(runId)
@@ -250,6 +250,870 @@ function useEpacRuns() {
       const hasActive = list.some(r => r.status === 'running' || r.background_running)
       return hasActive ? 1500 : 6000
     }
+  })
+}
+
+function formatDurationMs(ms) {
+  const n = Number(ms || 0)
+  if (!n || n <= 0) return '—'
+  if (n < 1000) return `${n}ms`
+  const sec = n / 1000
+  if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)}s`
+  const min = Math.floor(sec / 60)
+  return `${min}m ${Math.round(sec % 60)}s`
+}
+
+function formatCompactTokens(n) {
+  const v = Number(n || 0)
+  if (!v) return ''
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M tok`
+  if (v >= 1000) return `${Math.round(v / 1000)}k tok`
+  return `${v} tok`
+}
+
+function _nodeStroke(status, isSelected) {
+  if (isSelected) return 'var(--ui-accent)'
+  if (status === 'running') return 'var(--ui-accent)'
+  if (status === 'awaiting') return '#f59e0b'
+  if (status === 'ok') return '#22c55e'
+  if (status === 'refine') return '#f59e0b'
+  if (status === 'replan' || status === 'failed') return '#ef4444'
+  return 'var(--ui-stroke-tertiary)'
+}
+
+function _nodeBadge(node) {
+  if (!node) return ''
+  if (node.status === 'running') return '● LIVE'
+  if (node.status === 'awaiting') return '● YOUR TURN'
+  if (node.status === 'failed') return '✕ FAILED'
+  if (node.passes > 0) {
+    const dur = node.total_duration_ms ? ` · ${formatDurationMs(node.total_duration_ms)}` : ''
+    return `${node.passes}x${dur}`
+  }
+  return 'idle'
+}
+
+/** Interactive Live BPMN / BPEL Process Flow Diagram (SVG, theme-native, click-to-filter). */
+function EpacBpmnDiagram({ diagram, selectedNode, onSelectNode }) {
+  if (!diagram || !diagram.nodes) return null
+  const nodes = diagram.nodes
+  const edges = diagram.edges || {}
+  const activeEdge = edges.active_edge || ''
+
+  const edgeStroke = (id, count = 0, highlightColor = '#f59e0b') => {
+    if (activeEdge === id) return 'var(--ui-accent)'
+    if (count > 0) return highlightColor
+    return 'var(--ui-stroke-tertiary)'
+  }
+
+  const edgeMarker = (id, count = 0, warm = false) => {
+    if (activeEdge === id) return 'url(#epac-arr-accent)'
+    if (count > 0 && warm) return 'url(#epac-arr-warn)'
+    return 'url(#epac-arr-muted)'
+  }
+
+  const animatedDash = id =>
+    activeEdge === id ? { strokeDasharray: '6 4' } : {}
+
+  const renderActivity = (id, x, y, w, h, rx) => {
+    const n = nodes[id] || {}
+    const isSel = selectedNode === id
+    const stroke = _nodeStroke(n.status, isSel)
+    const isLive = n.status === 'running'
+    return jsxs(
+      'g',
+      {
+        key: id,
+        className: 'cursor-pointer',
+        onClick: () => onSelectNode(isSel ? '' : id),
+        children: [
+          jsx('rect', {
+            x,
+            y,
+            width: w,
+            height: h,
+            rx,
+            fill: isSel || isLive ? 'var(--chrome-action-hover)' : 'var(--ui-bg-editor)',
+            stroke,
+            strokeWidth: isSel || isLive ? 2 : 1.25
+          }),
+          jsx('text', {
+            x: x + w / 2,
+            y: y + 18,
+            textAnchor: 'middle',
+            fill: 'var(--ui-text-tertiary)',
+            fontSize: '9.5',
+            fontWeight: '700',
+            letterSpacing: '0.06em',
+            children: (n.label || id).toUpperCase()
+          }),
+          jsx('text', {
+            x: x + w / 2,
+            y: y + 35,
+            textAnchor: 'middle',
+            fill: 'var(--ui-text-primary)',
+            fontSize: '11.5',
+            fontWeight: '600',
+            children: shortModel(n.performer).slice(0, 17)
+          }),
+          jsx('text', {
+            x: x + w / 2,
+            y: y + 50,
+            textAnchor: 'middle',
+            fill: isLive ? 'var(--ui-accent)' : n.status === 'failed' ? '#ef4444' : 'var(--ui-text-tertiary)',
+            fontSize: '9.5',
+            children: _nodeBadge(n)
+          })
+        ]
+      },
+      id
+    )
+  }
+
+  const renderGateway = (id, cx, cy, w, h) => {
+    const n = nodes[id] || {}
+    const isSel = selectedNode === id
+    const stroke = _nodeStroke(n.status, isSel)
+    const isLive = n.status === 'running'
+    const hw = w / 2
+    const hh = h / 2
+    const pts = `${cx - hw + 14},${cy - hh} ${cx + hw - 14},${cy - hh} ${cx + hw},${cy} ${cx + hw - 14},${cy + hh} ${cx - hw + 14},${cy + hh} ${cx - hw},${cy}`
+    return jsxs(
+      'g',
+      {
+        key: id,
+        className: 'cursor-pointer',
+        onClick: () => onSelectNode(isSel ? '' : id),
+        children: [
+          jsx('polygon', {
+            points: pts,
+            fill: isSel || isLive ? 'var(--chrome-action-hover)' : 'var(--ui-bg-editor)',
+            stroke,
+            strokeWidth: isSel || isLive ? 2 : 1.25
+          }),
+          jsx('text', {
+            x: cx,
+            y: cy - 12,
+            textAnchor: 'middle',
+            fill: 'var(--ui-text-tertiary)',
+            fontSize: '9',
+            fontWeight: '700',
+            letterSpacing: '0.05em',
+            children: `◆ ${(n.label || id).toUpperCase()}`
+          }),
+          jsx('text', {
+            x: cx,
+            y: cy + 4,
+            textAnchor: 'middle',
+            fill: 'var(--ui-text-primary)',
+            fontSize: '11',
+            fontWeight: '600',
+            children: shortModel(n.performer).slice(0, 16)
+          }),
+          jsx('text', {
+            x: cx,
+            y: cy + 19,
+            textAnchor: 'middle',
+            fill: isLive ? 'var(--ui-accent)' : n.status === 'ok' ? '#22c55e' : 'var(--ui-text-tertiary)',
+            fontSize: '9.5',
+            children: _nodeBadge(n)
+          })
+        ]
+      },
+      id
+    )
+  }
+
+  return jsxs('div', {
+    className: 'rounded-lg border border-(--ui-stroke-tertiary) px-2 py-1.5',
+    children: [
+      jsxs('div', {
+        className: 'mb-1 flex items-center justify-between px-1 text-[10px] text-(--ui-text-tertiary)',
+        children: [
+          jsx('span', { className: 'font-semibold uppercase tracking-wider', children: 'Live Process Flow (Click any node to filter trace)' }),
+          selectedNode
+            ? jsx('button', {
+                type: 'button',
+                onClick: () => onSelectNode(''),
+                className: 'text-(--ui-accent) hover:underline',
+                children: `Showing ${selectedNode.replace('_', ' ')} · Clear filter`
+              })
+            : jsx('span', { children: 'Expert → Planner ⇌ Critic → Actor ⇌ Critic → Expert' })
+        ]
+      }),
+      jsxs('svg', {
+        viewBox: '0 0 880 184',
+        className: 'h-auto w-full select-none',
+        children: [
+          jsxs('defs', {
+            children: [
+              jsx('marker', {
+                id: 'epac-arr-muted',
+                viewBox: '0 0 10 10',
+                refX: '8',
+                refY: '5',
+                markerWidth: '6',
+                markerHeight: '6',
+                orient: 'auto-start-reverse',
+                children: jsx('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: 'var(--ui-text-tertiary)' })
+              }),
+              jsx('marker', {
+                id: 'epac-arr-accent',
+                viewBox: '0 0 10 10',
+                refX: '8',
+                refY: '5',
+                markerWidth: '6',
+                markerHeight: '6',
+                orient: 'auto-start-reverse',
+                children: jsx('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: 'var(--ui-accent)' })
+              }),
+              jsx('marker', {
+                id: 'epac-arr-warn',
+                viewBox: '0 0 10 10',
+                refX: '8',
+                refY: '5',
+                markerWidth: '6',
+                markerHeight: '6',
+                orient: 'auto-start-reverse',
+                children: jsx('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: '#f59e0b' })
+              })
+            ]
+          }),
+
+          // Forward flow edges
+          jsx('line', {
+            x1: 126, y1: 86, x2: 162, y2: 86,
+            stroke: edgeStroke('expert_to_planner', nodes.planner?.passes || 0, 'var(--ui-text-tertiary)'),
+            strokeWidth: activeEdge === 'expert_to_planner' ? 2 : 1.3,
+            markerEnd: edgeMarker('expert_to_planner'),
+            ...animatedDash('expert_to_planner')
+          }),
+          jsx('line', {
+            x1: 298, y1: 86, x2: 336, y2: 86,
+            stroke: edgeStroke('planner_to_pcritic', nodes.plan_critic?.passes || 0, 'var(--ui-text-tertiary)'),
+            strokeWidth: activeEdge === 'planner_to_pcritic' ? 2 : 1.3,
+            markerEnd: edgeMarker('planner_to_pcritic'),
+            ...animatedDash('planner_to_pcritic')
+          }),
+          jsx('line', {
+            x1: 480, y1: 86, x2: 518, y2: 86,
+            stroke: edgeStroke('pcritic_to_actor', nodes.actor?.passes || 0, '#22c55e'),
+            strokeWidth: activeEdge === 'pcritic_to_actor' ? 2 : 1.3,
+            markerEnd: edgeMarker('pcritic_to_actor'),
+            ...animatedDash('pcritic_to_actor')
+          }),
+          jsx('line', {
+            x1: 654, y1: 86, x2: 692, y2: 86,
+            stroke: edgeStroke('actor_to_ocritic', nodes.output_critic?.passes || 0, 'var(--ui-text-tertiary)'),
+            strokeWidth: activeEdge === 'actor_to_ocritic' ? 2 : 1.3,
+            markerEnd: edgeMarker('actor_to_ocritic'),
+            ...animatedDash('actor_to_ocritic')
+          }),
+
+          // Top loopback 1: Plan Critic -> Planner (refine)
+          jsx('path', {
+            d: 'M 408 54 C 408 18, 232 18, 232 54',
+            fill: 'none',
+            stroke: edgeStroke('plan_refine', edges.plan_refine_count || 0, '#f59e0b'),
+            strokeWidth: (edges.plan_refine_count || 0) > 0 || activeEdge === 'plan_refine' ? 1.8 : 1,
+            strokeDasharray: (edges.plan_refine_count || 0) > 0 ? undefined : '3 3',
+            markerEnd: edgeMarker('plan_refine', edges.plan_refine_count || 0, true)
+          }),
+          jsx('text', {
+            x: 320, y: 20, textAnchor: 'middle',
+            fill: (edges.plan_refine_count || 0) > 0 ? '#f59e0b' : 'var(--ui-text-tertiary)',
+            fontSize: '9.5', fontWeight: (edges.plan_refine_count || 0) > 0 ? '600' : '400',
+            children: `refine ×${edges.plan_refine_count || 0}`
+          }),
+
+          // Top loopback 2: Output Critic -> Actor (refine)
+          jsx('path', {
+            d: 'M 776 54 C 776 18, 588 18, 588 54',
+            fill: 'none',
+            stroke: edgeStroke('actor_refine', edges.actor_refine_count || 0, '#f59e0b'),
+            strokeWidth: (edges.actor_refine_count || 0) > 0 || activeEdge === 'actor_refine' ? 1.8 : 1,
+            strokeDasharray: (edges.actor_refine_count || 0) > 0 ? undefined : '3 3',
+            markerEnd: edgeMarker('actor_refine', edges.actor_refine_count || 0, true)
+          }),
+          jsx('text', {
+            x: 682, y: 20, textAnchor: 'middle',
+            fill: (edges.actor_refine_count || 0) > 0 ? '#f59e0b' : 'var(--ui-text-tertiary)',
+            fontSize: '9.5', fontWeight: (edges.actor_refine_count || 0) > 0 ? '600' : '400',
+            children: `refine ×${edges.actor_refine_count || 0}`
+          }),
+
+          // Bottom loopback 1: Output Critic -> Planner (REPLAN)
+          jsx('path', {
+            d: 'M 754 118 C 754 152, 232 152, 232 118',
+            fill: 'none',
+            stroke: (edges.replan_count || 0) > 0 ? '#ef4444' : 'var(--ui-stroke-tertiary)',
+            strokeWidth: (edges.replan_count || 0) > 0 ? 1.8 : 1,
+            strokeDasharray: (edges.replan_count || 0) > 0 ? undefined : '3 3',
+            markerEnd: (edges.replan_count || 0) > 0 ? 'url(#epac-arr-warn)' : 'url(#epac-arr-muted)'
+          }),
+          jsx('text', {
+            x: 493, y: 147, textAnchor: 'middle',
+            fill: (edges.replan_count || 0) > 0 ? '#ef4444' : 'var(--ui-text-tertiary)',
+            fontSize: '9.5',
+            children: `replan ×${edges.replan_count || 0}`
+          }),
+
+          // Bottom outer return: Output Critic -> Expert (ready / steer)
+          jsx('path', {
+            d: 'M 800 118 C 800 176, 68 176, 68 118',
+            fill: 'none',
+            stroke: activeEdge === 'ocritic_to_expert' ? '#22c55e' : 'var(--ui-stroke-tertiary)',
+            strokeWidth: activeEdge === 'ocritic_to_expert' ? 1.8 : 1.1,
+            markerEnd: activeEdge === 'ocritic_to_expert' ? 'url(#epac-arr-accent)' : 'url(#epac-arr-muted)'
+          }),
+          jsx('text', {
+            x: 434, y: 175, textAnchor: 'middle',
+            fill: activeEdge === 'ocritic_to_expert' ? '#22c55e' : 'var(--ui-text-tertiary)',
+            fontSize: '9.5', fontWeight: activeEdge === 'ocritic_to_expert' ? '600' : '400',
+            children:
+              (edges.steer_count || 0) > 0
+                ? `✓ ready for expert · steered ×${edges.steer_count}`
+                : '✓ ready for expert sign-off'
+          }),
+
+          // 5 BPMN Nodes
+          renderActivity('expert', 12, 56, 114, 60, 30),
+          renderActivity('planner', 164, 56, 134, 60, 10),
+          renderGateway('plan_critic', 408, 86, 144, 64),
+          renderActivity('actor', 520, 56, 134, 60, 10),
+          renderGateway('output_critic', 776, 86, 168, 64)
+        ]
+      })
+    ]
+  })
+}
+
+function TaskProgressList({ tasks }) {
+  if (!Array.isArray(tasks) || !tasks.length) return null
+  const doneCount = tasks.filter(t => t.status === 'done').length
+  return jsxs('div', {
+    className: 'flex flex-col gap-1.5',
+    children: [
+      jsxs('div', {
+        className: 'flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
+        children: [
+          jsx('span', { children: 'Plan Task Progress' }),
+          jsx('span', { children: `${doneCount}/${tasks.length} complete` })
+        ]
+      }),
+      ...tasks.map(t =>
+        jsxs(
+          'div',
+          {
+            key: t.id || t.index,
+            className: 'flex items-start gap-2 rounded-md border border-(--ui-stroke-tertiary) px-2.5 py-1.5 text-xs',
+            children: [
+              t.status === 'in_progress'
+                ? jsx(GlyphSpinner, { className: 'mt-0.5 shrink-0 text-(--ui-accent)', spinner: 'braille' })
+                : jsx(StatusDot, {
+                    className: 'mt-1.5 shrink-0',
+                    tone: t.status === 'done' ? 'good' : 'muted'
+                  }),
+              jsxs('div', {
+                className: 'min-w-0 flex-1',
+                children: [
+                  jsx('div', { className: 'font-medium text-foreground', children: `${t.index}. ${t.title}` }),
+                  t.files?.length
+                    ? jsx('div', {
+                        className: 'mt-0.5 flex flex-wrap gap-1',
+                        children: t.files.map((f, i) =>
+                          jsx('span', { key: i, className: 'rounded border border-(--ui-stroke-tertiary) px-1 font-mono text-[10px] text-(--ui-text-tertiary)', children: f }, i)
+                        )
+                      })
+                    : null
+                ]
+              })
+            ]
+          },
+          t.id || t.index
+        )
+      )
+    ]
+  })
+}
+
+function ToolCallRow({ call }) {
+  const [open, setOpen] = useState(false)
+  return jsxs('div', {
+    className: 'border-b border-(--ui-stroke-tertiary)/50 last:border-b-0',
+    children: [
+      jsxs('button', {
+        type: 'button',
+        onClick: () => setOpen(v => !v),
+        className: 'flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left font-mono text-[11px] hover:bg-(--chrome-action-hover)/50',
+        children: [
+          jsxs('div', {
+            className: 'flex min-w-0 items-center gap-1.5',
+            children: [
+              call.status === 'running'
+                ? jsx(GlyphSpinner, { className: 'shrink-0 text-(--ui-accent)', spinner: 'braille' })
+                : jsx(StatusDot, { className: 'shrink-0', tone: call.is_error ? 'bad' : 'good' }),
+              jsx('span', { className: 'shrink-0 font-semibold text-foreground', children: call.name }),
+              jsx('span', { className: 'truncate text-(--ui-text-tertiary)', children: call.input_summary || '' })
+            ]
+          }),
+          jsx('span', {
+            className: 'shrink-0 text-[10px] text-(--ui-text-tertiary)',
+            children: call.duration_ms ? formatDurationMs(call.duration_ms) : call.status === 'running' ? 'live' : ''
+          })
+        ]
+      }),
+      open
+        ? jsxs('div', {
+            className: 'border-t border-(--ui-stroke-tertiary)/40 bg-(--chrome-action-hover)/30 px-2.5 py-2 font-mono text-[10px]',
+            children: [
+              jsx('div', { className: 'text-(--ui-text-tertiary)', children: 'Input:' }),
+              jsx('pre', {
+                className: 'mt-0.5 max-h-36 overflow-auto whitespace-pre-wrap break-all text-foreground',
+                children: JSON.stringify(call.input || {}, null, 2)
+              }),
+              call.output_preview
+                ? jsxs('div', {
+                    className: 'mt-1.5',
+                    children: [
+                      jsx('div', { className: 'text-(--ui-text-tertiary)', children: 'Output:' }),
+                      jsx('pre', {
+                        className: 'mt-0.5 max-h-48 overflow-auto whitespace-pre-wrap break-all text-(--ui-text-secondary)',
+                        children: call.output_preview
+                      })
+                    ]
+                  })
+                : null
+            ]
+          })
+        : null
+    ]
+  })
+}
+
+function SpanDetailInspector({ span, taskProgress, onOpenFile }) {
+  const [showPrompt, setShowPrompt] = useState(false)
+  if (!span) {
+    return jsx('div', {
+      className: 'flex h-full items-center justify-center p-4 text-xs text-(--ui-text-tertiary)',
+      children: 'Select any step in the trace waterfall to inspect its summary, findings, and tool calls.'
+    })
+  }
+
+  const d = span.details || {}
+  const tools = Array.isArray(span.tool_calls) ? span.tool_calls : []
+
+  return jsxs('div', {
+    className: 'flex h-full flex-col gap-3 overflow-y-auto pr-1',
+    children: [
+      // Span Header
+      jsxs('div', {
+        className: 'rounded-md border border-(--ui-stroke-tertiary) p-3',
+        children: [
+          jsxs('div', {
+            className: 'flex items-center justify-between gap-2',
+            children: [
+              jsxs('div', {
+                className: 'flex items-center gap-2',
+                children: [
+                  span.status === 'running'
+                    ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
+                    : jsx(StatusDot, {
+                        tone:
+                          span.status === 'ok'
+                            ? 'good'
+                            : span.status === 'failed' || span.status === 'replan'
+                            ? 'bad'
+                            : 'warn'
+                      }),
+                  jsx('span', { className: 'text-xs font-semibold text-foreground', children: span.label })
+                ]
+              }),
+              jsx(Badge, { variant: 'outline', children: shortModel(span.performer) })
+            ]
+          }),
+          jsxs('div', {
+            className: 'mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-(--ui-text-tertiary)',
+            children: [
+              jsx('span', { children: `Cycle ${span.cycle}` }),
+              span.duration_ms ? jsx('span', { children: `Duration: ${formatDurationMs(span.duration_ms)}` }) : null,
+              tools.length ? jsx('span', { children: `Tools: ${tools.length}` }) : null,
+              span.tokens?.total
+                ? jsx('span', {
+                    children: `Tokens: ${span.tokens.total.toLocaleString()}${span.tokens.cache_hit_pct ? ` (${span.tokens.cache_hit_pct}% cached)` : ''}`
+                  })
+                : null
+            ]
+          }),
+          span.session_id
+            ? jsx('div', { className: 'mt-1 font-mono text-[10px] text-(--ui-text-tertiary)', children: `Session: ${span.session_id}` })
+            : null
+        ]
+      }),
+
+      // Guidance span
+      span.kind === 'guidance' && d.guidance_text
+        ? jsxs('div', {
+            className: 'rounded-md border border-(--ui-stroke-tertiary) p-3',
+            children: [
+              jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Verbatim Expert Guidance (North Star)' }),
+              jsx('p', { className: 'mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-foreground', children: d.guidance_text })
+            ]
+          })
+        : null,
+
+      // Planner span
+      span.kind === 'plan' ? jsx(PlanCards, { plan: { ...d, cycle: span.cycle, plan_round: span.round_num } }) : null,
+
+      // Actor span
+      span.kind === 'act'
+        ? jsxs('div', {
+            className: 'flex flex-col gap-3',
+            children: [
+              jsxs('div', {
+                className: 'rounded-md border border-(--ui-stroke-tertiary) p-3',
+                children: [
+                  jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Actor Summary' }),
+                  jsx('p', { className: 'mt-1 text-xs leading-relaxed text-foreground', children: d.summary || span.headline }),
+                  d.notes ? jsx('p', { className: 'mt-1.5 text-[11px] text-(--ui-text-secondary)', children: d.notes }) : null,
+                  d.files?.length
+                    ? jsx('div', {
+                        className: 'mt-2 flex flex-wrap gap-1.5',
+                        children: d.files.map((f, i) =>
+                          jsx(
+                            'button',
+                            {
+                              key: i,
+                              type: 'button',
+                              onClick: () => onOpenFile(f.path),
+                              className: 'rounded border border-(--ui-stroke-tertiary) px-2 py-0.5 font-mono text-[11px] hover:border-(--ui-accent)',
+                              children: `${f.action === 'created' ? '+' : 'M'} ${f.path} (+${f.lines_added}${f.lines_removed ? `/-${f.lines_removed}` : ''})`
+                            },
+                            i
+                          )
+                        )
+                      })
+                    : null
+                ]
+              }),
+              d.checks?.length
+                ? jsxs('div', {
+                    className: 'flex flex-col gap-1',
+                    children: [
+                      jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Verification Checks' }),
+                      ...d.checks.map((chk, i) =>
+                        jsxs(
+                          'div',
+                          {
+                            key: i,
+                            className: 'flex items-start gap-2 rounded-md border border-(--ui-stroke-tertiary) px-2.5 py-1.5 text-xs',
+                            children: [
+                              jsx(StatusDot, { className: 'mt-1.5 shrink-0', tone: chk.passed ? 'good' : 'bad' }),
+                              jsxs('div', {
+                                className: 'min-w-0',
+                                children: [
+                                  jsx('div', { className: 'font-medium text-foreground', children: `${chk.name} — ${chk.summary || (chk.passed ? 'passed' : 'failed')}` }),
+                                  chk.command ? jsx('div', { className: 'truncate font-mono text-[10px] text-(--ui-text-tertiary)', children: chk.command }) : null
+                                ]
+                              })
+                            ]
+                          },
+                          i
+                        )
+                      )
+                    ]
+                  })
+                : null,
+              jsx(TaskProgressList, { tasks: taskProgress })
+            ]
+          })
+        : null,
+
+      // Critic span (plan or output)
+      span.kind === 'plan_critique' || span.kind === 'output_critique'
+        ? jsxs('div', {
+            className: 'flex flex-col gap-3',
+            children: [
+              jsxs('div', {
+                className: 'rounded-md border border-(--ui-stroke-tertiary) p-3',
+                children: [
+                  jsxs('div', {
+                    className: 'flex items-center justify-between',
+                    children: [
+                      jsx('span', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Critic Verdict' }),
+                      jsx(Badge, { variant: 'outline', children: (d.verdict || '').toUpperCase() })
+                    ]
+                  }),
+                  jsx('p', { className: 'mt-1.5 text-xs leading-relaxed text-foreground', children: d.rationale || span.headline }),
+                  d.feedback
+                    ? jsxs('div', {
+                        className: 'mt-2 rounded bg-(--chrome-action-hover)/50 p-2 text-[11px] text-(--ui-text-secondary)',
+                        children: [jsx('strong', { children: 'Feedback sent back: ' }), d.feedback]
+                      })
+                    : null
+                ]
+              }),
+              d.must_fix?.length
+                ? jsxs('div', {
+                    className: 'flex flex-col gap-1.5',
+                    children: [
+                      jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-destructive', children: `Blocking MUST_FIX Findings (${d.must_fix.length})` }),
+                      ...d.must_fix.map((f, i) =>
+                        jsxs(
+                          'div',
+                          {
+                            key: i,
+                            className: 'rounded-md border border-destructive/40 bg-destructive/5 p-2.5 text-xs',
+                            children: [
+                              jsxs('div', {
+                                className: 'font-medium text-foreground',
+                                children: [
+                                  f.location ? jsx('span', { className: 'mr-1.5 font-mono text-[11px] text-destructive', children: f.location }) : null,
+                                  f.message
+                                ]
+                              }),
+                              f.suggested_fix
+                                ? jsx('div', { className: 'mt-1 text-[11px] text-(--ui-text-secondary)', children: `Fix: ${f.suggested_fix}` })
+                                : null
+                            ]
+                          },
+                          i
+                        )
+                      )
+                    ]
+                  })
+                : null,
+              d.guidance_checks?.length
+                ? jsxs('div', {
+                    className: 'flex flex-col gap-1',
+                    children: [
+                      jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: `Guidance Checks (${d.guidance_checks.length})` }),
+                      ...d.guidance_checks.map((row, i) =>
+                        jsxs(
+                          'div',
+                          {
+                            key: i,
+                            className: 'flex items-start gap-2 rounded border border-(--ui-stroke-tertiary) px-2 py-1.5 text-[11px]',
+                            children: [
+                              jsx(StatusDot, { className: 'mt-1 shrink-0', tone: row.status === 'pass' ? 'good' : row.status === 'fail' ? 'bad' : 'warn' }),
+                              jsxs('div', {
+                                children: [
+                                  jsx('div', { className: 'font-medium text-foreground', children: row.criterion }),
+                                  row.evidence ? jsx('div', { className: 'text-[10px] text-(--ui-text-tertiary)', children: row.evidence }) : null
+                                ]
+                              })
+                            ]
+                          },
+                          i
+                        )
+                      )
+                    ]
+                  })
+                : null,
+              d.suggestions?.length
+                ? jsxs('div', {
+                    className: 'flex flex-col gap-1',
+                    children: [
+                      jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: `Non-blocking Notes (${d.suggestions.length})` }),
+                      ...d.suggestions.map((s, i) =>
+                        jsx('div', { key: i, className: 'text-[11px] text-(--ui-text-secondary)', children: `• ${s.location ? s.location + ' — ' : ''}${s.message}` }, i)
+                      )
+                    ]
+                  })
+                : null
+            ]
+          })
+        : null,
+
+      // Running live text preview
+      span.status === 'running' && d.text_preview
+        ? jsxs('div', {
+            className: 'rounded-md border border-(--ui-stroke-tertiary) p-2.5',
+            children: [
+              jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-accent)', children: 'Live Worker Output' }),
+              jsx('pre', { className: 'mt-1 whitespace-pre-wrap font-mono text-[11px] text-(--ui-text-secondary)', children: d.text_preview })
+            ]
+          })
+        : null,
+
+      // Lifecycle event fallback
+      !['guidance', 'plan', 'act', 'plan_critique', 'output_critique'].includes(span.kind) && span.status !== 'running'
+        ? jsx('div', {
+            className: 'rounded-md border border-(--ui-stroke-tertiary) p-3 text-xs text-foreground',
+            children: d.summary || span.headline
+          })
+        : null,
+
+      // Complete Tool Call Trace
+      tools.length
+        ? jsxs('div', {
+            className: 'flex flex-col gap-1',
+            children: [
+              jsx('div', {
+                className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
+                children: `Complete Tool Call Trace (${tools.length} calls — click any row to inspect)`
+              }),
+              jsx('div', {
+                className: 'overflow-hidden rounded-md border border-(--ui-stroke-tertiary)',
+                children: tools.map((call, idx) => jsx(ToolCallRow, { call }, call.id || idx))
+              })
+            ]
+          })
+        : null,
+
+      // Prompt Forensics (collapsed by default)
+      span.prompt_preview
+        ? jsxs('div', {
+            className: 'rounded-md border border-(--ui-stroke-tertiary) p-2.5',
+            children: [
+              jsx('button', {
+                type: 'button',
+                onClick: () => setShowPrompt(v => !v),
+                className: 'text-[11px] font-medium text-(--ui-text-tertiary) hover:text-foreground',
+                children: showPrompt ? '▾ Hide worker prompt' : '▸ Inspect exact prompt sent to this stage'
+              }),
+              showPrompt
+                ? jsx('pre', {
+                    className: 'mt-2 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-[10px] text-(--ui-text-secondary)',
+                    children: span.prompt_preview
+                  })
+                : null
+            ]
+          })
+        : null
+    ]
+  })
+}
+
+function TraceExplorer({ trace, nodeFilter, onClearFilter, onOpenFile, wide }) {
+  const [selectedSpanId, setSelectedSpanId] = useState('')
+  const allSpans = Array.isArray(trace?.spans) ? trace.spans : []
+  const filtered = nodeFilter ? allSpans.filter(s => s.node === nodeFilter) : allSpans
+  const maxDur = Math.max(1, Number(trace?.max_duration_ms || 1))
+  const selectedSpan =
+    filtered.find(s => s.span_id === selectedSpanId) ||
+    filtered[filtered.length - 1] ||
+    null
+
+  if (!allSpans.length) {
+    return jsx('div', {
+      className: 'rounded-md border border-(--ui-stroke-tertiary) p-4 text-xs text-(--ui-text-tertiary)',
+      children: 'Waiting for first EPAC trace events…'
+    })
+  }
+
+  return jsxs('div', {
+    className: cn('flex h-full gap-3 overflow-hidden', wide ? 'flex-row' : 'flex-col'),
+    children: [
+      // Left: Chronological Execution Trace Waterfall
+      jsxs('div', {
+        className: cn('flex flex-col gap-1.5 overflow-y-auto pr-1', wide ? 'w-[43%] shrink-0 border-r border-(--ui-stroke-tertiary) pr-3' : 'max-h-[220px] shrink-0'),
+        children: [
+          jsxs('div', {
+            className: 'flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
+            children: [
+              jsx('span', { children: `Execution Trace (${filtered.length} steps)` }),
+              nodeFilter
+                ? jsx('button', {
+                    type: 'button',
+                    onClick: onClearFilter,
+                    className: 'text-(--ui-accent) hover:underline',
+                    children: 'Show all'
+                  })
+                : null
+            ]
+          }),
+          ...filtered.map(sp => {
+            const isSel = selectedSpan && sp.span_id === selectedSpan.span_id
+            const pct = sp.duration_ms ? Math.max(4, Math.min(100, Math.round((sp.duration_ms / maxDur) * 100))) : 0
+            return jsxs(
+              'button',
+              {
+                key: sp.span_id,
+                type: 'button',
+                onClick: () => setSelectedSpanId(sp.span_id),
+                className: cn(
+                  'flex flex-col gap-1 rounded-md border px-2.5 py-2 text-left transition-colors',
+                  isSel
+                    ? 'border-(--ui-accent) bg-(--chrome-action-hover)'
+                    : 'border-(--ui-stroke-tertiary) hover:bg-(--chrome-action-hover)/40'
+                ),
+                children: [
+                  jsxs('div', {
+                    className: 'flex items-center justify-between gap-2',
+                    children: [
+                      jsxs('div', {
+                        className: 'flex min-w-0 items-center gap-1.5',
+                        children: [
+                          sp.status === 'running'
+                            ? jsx(GlyphSpinner, { className: 'shrink-0 text-(--ui-accent)', spinner: 'braille' })
+                            : jsx(StatusDot, {
+                                className: 'shrink-0',
+                                tone:
+                                  sp.status === 'ok'
+                                    ? 'good'
+                                    : sp.status === 'failed' || sp.status === 'replan'
+                                    ? 'bad'
+                                    : 'warn'
+                              }),
+                          jsx('span', { className: 'truncate text-[11px] font-semibold text-foreground', children: sp.label }),
+                          jsx('span', { className: 'shrink-0 text-[10px] text-(--ui-text-tertiary)', children: `c${sp.cycle}` })
+                        ]
+                      }),
+                      jsxs('div', {
+                        className: 'flex shrink-0 items-center gap-2 text-[10px] text-(--ui-text-tertiary)',
+                        children: [
+                          sp.tool_calls?.length ? jsx('span', { children: `${sp.tool_calls.length} tools` }) : null,
+                          sp.duration_ms ? jsx('span', { className: 'font-mono', children: formatDurationMs(sp.duration_ms) }) : null
+                        ]
+                      })
+                    ]
+                  }),
+                  jsx('div', { className: 'truncate text-[11px] text-(--ui-text-secondary)', children: sp.headline }),
+                  pct > 0
+                    ? jsxs('div', {
+                        className: 'mt-0.5 flex items-center gap-2',
+                        children: [
+                          jsx('div', {
+                            className: 'h-1 flex-1 overflow-hidden rounded-full bg-(--ui-stroke-tertiary)/50',
+                            children: jsx('div', {
+                              className: cn(
+                                'h-full rounded-full',
+                                sp.status === 'running'
+                                  ? 'bg-(--ui-accent)'
+                                  : sp.status === 'failed' || sp.status === 'replan'
+                                  ? 'bg-destructive'
+                                  : sp.status === 'refine'
+                                  ? 'bg-amber-500'
+                                  : 'bg-emerald-500'
+                              ),
+                              style: { width: `${pct}%` }
+                            })
+                          }),
+                          sp.tokens?.total
+                            ? jsx('span', { className: 'shrink-0 text-[10px] text-(--ui-text-tertiary)', children: formatCompactTokens(sp.tokens.total) })
+                            : null
+                        ]
+                      })
+                    : null
+                ]
+              },
+              sp.span_id
+            )
+          })
+        ]
+      }),
+
+      // Right: Selected Step Inspector
+      jsx('div', {
+        className: 'min-w-0 flex-1 overflow-hidden',
+        children: jsx(SpanDetailInspector, {
+          span: selectedSpan,
+          taskProgress: trace?.task_progress || [],
+          onOpenFile
+        })
+      })
+    ]
   })
 }
 
@@ -926,6 +1790,7 @@ function EpacMonitorView({ wide = false }) {
   const setTab = next => $focusedTab.set(next)
   const [showFailed, setShowFailed] = useState(false)
   const [runFilter, setRunFilter] = useState('')
+  const [nodeFilter, setNodeFilter] = useState('')
   const [steerText, setSteerText] = useState('')
   const [busyAction, setBusyAction] = useState(false)
 
@@ -971,6 +1836,25 @@ function EpacMonitorView({ wide = false }) {
     },
     refetchInterval: isRunning ? 3000 : false
   })
+
+  const { data: traceData } = useQuery({
+    queryKey: ['plugin', 'epac', 'trace', selected?.run_id || ''],
+    enabled: Boolean(selected),
+    queryFn: async () => {
+      if (!selected) return null
+      try {
+        const res = await host.request('plugin.epac.trace', { run_id: selected.run_id })
+        return res?.trace || null
+      } catch {
+        return null
+      }
+    },
+    refetchInterval: isRunning ? 1500 : 8000
+  })
+
+  useEffect(() => {
+    setNodeFilter('')
+  }, [selected?.run_id])
 
   async function runAction(action, extra = {}) {
     if (!selected || busyAction) return
@@ -1167,14 +2051,24 @@ function EpacMonitorView({ wide = false }) {
         ]
       }),
 
-      // 4-Stage Pipeline Strip
-      jsx(StageStrip, { run: selected, isRunning, compact: !wide }),
+      // Live BPMN / BPEL Process Diagram (wide) or compact 4-stage strip (narrow pane)
+      wide && traceData?.diagram
+        ? jsx(EpacBpmnDiagram, {
+            diagram: traceData.diagram,
+            selectedNode: nodeFilter,
+            onSelectNode: next => {
+              setNodeFilter(next)
+              if (next) setTab('trace')
+            }
+          })
+        : jsx(StageStrip, { run: selected, isRunning, compact: !wide }),
 
       // Tabs
       jsxs('div', {
         className: 'flex items-center gap-1 border-b border-(--ui-stroke-tertiary) pb-1.5',
         children: [
-          ['live', 'Summary & Live Feed'],
+          ['trace', `Trace & Logs (${traceData?.spans?.length || 0})`],
+          ['live', 'Overview'],
           ['plan', 'Plan'],
           ['diff', `Changes (${selected.files_changed || 0})`]
         ].map(([k, lbl]) =>
@@ -1199,15 +2093,24 @@ function EpacMonitorView({ wide = false }) {
 
       // Main scrollable body (ZERO raw JSON!)
       jsx('div', {
-        className: 'flex-1 overflow-y-auto pr-1',
+        className: cn('flex-1 pr-1', tab === 'trace' ? 'overflow-hidden' : 'overflow-y-auto'),
         children:
-          tab === 'diff'
+          tab === 'trace'
+            ? jsx(TraceExplorer, {
+                trace: traceData,
+                nodeFilter,
+                onClearFilter: () => setNodeFilter(''),
+                onOpenFile: rel => void runAction('open', { file: rel }),
+                wide
+              })
+            : tab === 'diff'
             ? jsx(ColorDiff, { diffText: detailData?.diff })
             : tab === 'plan'
             ? jsx(PlanCards, { plan: detailData?.plan })
             : jsxs('div', {
                 className: 'flex flex-col gap-3.5 pb-2',
                 children: [
+                  traceData?.task_progress?.length ? jsx(TaskProgressList, { tasks: traceData.task_progress }) : null,
                   selected.output_summary || selected.preview_files?.length
                     ? jsxs('div', {
                         className: 'rounded-md border border-(--ui-stroke-tertiary) p-3',

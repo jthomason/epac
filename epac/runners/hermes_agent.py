@@ -85,10 +85,11 @@ class HermesAgentRunner:
         if req.staging_path.exists():
             req.staging_path.unlink()
 
-        prompt_file = prompts_dir / f"{req.stage}_c{req.cycle}_r{req.round_num}.md"
+        file_stem = f"{req.phase.value}_c{req.cycle}_r{req.round_num}"
+        prompt_file = prompts_dir / f"{file_stem}.md"
         prompt_file.write_text(req.prompt, encoding="utf-8")
 
-        log_file = logs_dir / f"{req.stage}_c{req.cycle}_r{req.round_num}.jsonl"
+        log_file = logs_dir / f"{file_stem}.jsonl"
         argv = self.build_argv(req, prompt_file)
         env = self.build_env(req)
 

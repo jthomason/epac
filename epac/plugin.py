@@ -13,6 +13,7 @@ from .guard import post_tool_call_audit, pre_tool_call_guard
 from .live import read_live_state
 from .store import EPACStore
 from .tools import epac_tools_enabled, make_tool_handlers
+from .trace import build_run_trace
 
 _SYSTEM_PROMPT_HINT = (
     "The EPAC (Expert, Planner, Actor, Critic) plugin is active. "
@@ -218,8 +219,15 @@ def register(ctx: Any) -> None:
                 state = engine.respond(rid, action=act, text=text, auto_advance=True, background=True)
             return {"ok": True, "run": _serialize_run_for_ui(store, engine, state.run_id, include_diff=True)}
 
+        def rpc_trace(params: dict[str, Any], *, session_id: str | None = None, **kwargs: Any) -> dict[str, Any]:
+            _ = session_id, kwargs
+            rid = str(params.get("run_id") or "latest")
+            st = store.load_run(rid)
+            return {"trace": build_run_trace(store, st) if st is not None else None}
+
         ctx.register_rpc("runs", rpc_runs)
         ctx.register_rpc("run", rpc_run)
+        ctx.register_rpc("trace", rpc_trace)
         ctx.register_rpc("action", rpc_action)
 
     # 6. Context reference provider (`@epac:latest` / `@epac:<run_id>`)

@@ -42,7 +42,41 @@ def test_plugin_registration_matches_manifest():
     assert "epac" in ctx.skills and ctx.skills["epac"].is_file()
     assert len(ctx.context_refs) == 1 and ctx.context_refs[0].prefix == "epac"
     assert "epac" in ctx.prompt_sections
-    assert set(ctx.rpc_methods.keys()) == {"runs", "run", "action"}
+    assert set(ctx.rpc_methods.keys()) == {"runs", "run", "trace", "action"}
+
+
+def test_trace_builder_bpmn_spans_and_tool_calls(git_repo: Path, tmp_path: Path):
+    from epac.trace import build_run_trace
+
+    store = EPACStore(data_dir=tmp_path / "trace-data")
+    runner = _QuickRunner()
+    engine = EPACEngine(store=store, runners={"human": HumanRunner(), "agent": runner, "fast": runner, "cli": runner})
+    state = engine.start_run("Build widget", workdir=git_repo)
+    state = engine.advance(state.run_id)
+
+    # Seed a realistic JSONL tool log for planning pass 1
+    logs_dir = store.run_dir(state.run_id) / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    (logs_dir / "planning_c1_r1.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"type": "tool_use", "name": "read_file", "tool_call_id": "c1", "input": {"path": "app.py"}, "timestamp": 1000}),
+                json.dumps({"type": "tool_result", "name": "read_file", "tool_call_id": "c1", "output": "def greet(): ...", "duration_ms": 18, "is_error": False, "timestamp": 1018}),
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    trace = build_run_trace(store, state)
+    assert set(trace["diagram"]["nodes"].keys()) == {"expert", "planner", "plan_critic", "actor", "output_critic"}
+    assert trace["diagram"]["nodes"]["planner"]["passes"] == 1
+    assert trace["diagram"]["nodes"]["output_critic"]["status"] == "ok"
+    assert len(trace["task_progress"]) == 1
+    plan_spans = [s for s in trace["spans"] if s["kind"] == "plan"]
+    assert len(plan_spans) == 1
+    assert len(plan_spans[0]["tool_calls"]) == 1
+    assert plan_spans[0]["tool_calls"][0]["name"] == "read_file"
+    assert plan_spans[0]["tool_calls"][0]["duration_ms"] == 18
 
 
 def test_live_tracker_and_rpc_snapshot(tmp_path: Path):
