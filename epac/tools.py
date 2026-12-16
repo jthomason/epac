@@ -133,7 +133,7 @@ EPAC_STEER_SCHEMA: dict[str, Any] = {
             },
             "action": {
                 "type": "string",
-                "enum": ["steer", "ship", "done", "respond", "approve", "reject", "replan", "extend", "swap", "step", "advance", "abort"],
+                "enum": ["steer", "ship", "retry", "done", "respond", "approve", "reject", "replan", "extend", "swap", "step", "advance", "abort"],
                 "description": "Action to perform on the run.",
             },
             "text": {
@@ -316,6 +316,8 @@ def make_tool_handlers(ctx: Any, store: EPACStore | None = None, engine: EPACEng
                     state = _engine.advance(run_id)
             elif action == "ship":
                 state = _engine.ship_run(run_id, mode=str(args.get("ship_mode") or "merge"), notes=text)
+            elif action == "retry":
+                state = _engine.retry_run(run_id, auto_advance=True, background=run_bg)
             elif action == "abort":
                 state = _engine.abort_run(run_id, reason=text)
             elif action == "steer":

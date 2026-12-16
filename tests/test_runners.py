@@ -99,6 +99,39 @@ def test_hermes_agent_runner_argv_env_and_stream_json(monkeypatch, tmp_path: Pat
     assert "--reasoning" in captured["argv"]
 
 
+def test_hermes_agent_accepts_valid_json_on_nonzero_exit_and_cleans_stderr(monkeypatch, tmp_path: Path):
+    req = _make_req(tmp_path, stage="actor")
+    runner = HermesAgentRunner(hermes_bin="/usr/local/bin/hermes")
+
+    # Case 1: exit_code=1 without staging file, but result.text holds valid JSON -> succeeds!
+    def fake_ok_json(argv, cwd, env, capture_output, text, timeout):
+        stream = json.dumps(
+            {
+                "type": "result",
+                "session_id": "s1",
+                "exit_code": 1,
+                "text": json.dumps({"summary": "Built index.html", "checks": []}),
+                "tokens": {"total": 100},
+            }
+        )
+        return subprocess.CompletedProcess(argv, 1, stdout=stream, stderr="Session: local-abc\n\nsession_id: local-abc\n")
+
+    monkeypatch.setattr(subprocess, "run", fake_ok_json)
+    res1 = runner.run(req)
+    assert res1.status == "ok"
+    assert json.loads(res1.raw_output)["summary"] == "Built index.html"
+
+    # Case 2: real failure with only Session banner on stderr -> clear human-readable message!
+    def fake_real_fail(argv, cwd, env, capture_output, text, timeout):
+        return subprocess.CompletedProcess(argv, 1, stdout="", stderr="Session: local-abc\n\nsession_id: local-abc\n")
+
+    monkeypatch.setattr(subprocess, "run", fake_real_fail)
+    res2 = runner.run(req)
+    assert res2.status == "error"
+    assert "Session: local-abc" not in res2.error
+    assert "Retry" in res2.error
+
+
 def test_fast_llm_runner_respects_capabilities(tmp_path: Path):
     calls: list[dict] = []
 

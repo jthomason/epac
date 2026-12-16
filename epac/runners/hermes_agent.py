@@ -243,16 +243,44 @@ class HermesAgentRunner:
         if not final_text:
             final_text = "".join(text_chunks).strip() or "\n".join(stdout_lines).strip()
 
-        if returncode != 0 and not req.staging_path.exists():
-            err_msg = result_error or stderr.strip() or f"hermes chat exited {returncode}"
-            tracker.finish(f"Failed: {err_msg[:120]}")
-            return RunnerResult(status="error", error=f"EPAC {req.stage} worker failed: {err_msg[:500]}")
-
         raw_output: Any = final_text
+        has_valid_output = False
         if req.staging_path.exists():
             staged = req.staging_path.read_text(encoding="utf-8").strip()
             if staged:
                 raw_output = staged
+                has_valid_output = True
+
+        if not has_valid_output and final_text and not result_error:
+            from ..prompts import extract_json_object
+
+            try:
+                extract_json_object(final_text)
+                has_valid_output = True
+            except ValueError:
+                has_valid_output = False
+
+        if returncode != 0 and not has_valid_output:
+            # Strip harmless Hermes session-id banners from stderr so real errors surface cleanly
+            clean_stderr_lines = [
+                ln.strip()
+                for ln in stderr.splitlines()
+                if ln.strip()
+                and not ln.strip().startswith(("Session:", "session_id:", "hermes:", "→", "✓"))
+            ]
+            clean_stderr = "\n".join(clean_stderr_lines).strip()
+            if result_error:
+                err_msg = result_error
+            elif clean_stderr:
+                err_msg = clean_stderr
+            else:
+                err_msg = (
+                    f"{req.stage.title()} ({req.stage_config.display_name}) exited with code {returncode} "
+                    f"before producing its final structured summary (likely hit max_turns={req.stage_config.max_turns} "
+                    "or a transient provider drop). Click Retry to resume from the saved workspace."
+                )
+            tracker.finish(f"Failed: {err_msg[:160]}")
+            return RunnerResult(status="error", error=err_msg[:600])
 
         tracker.finish(f"{req.stage.title()} finished in {duration_ms / 1000:.1f}s ({usage.total_tokens:,} tokens)")
         prov = StageProvenance(

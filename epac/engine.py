@@ -1078,11 +1078,53 @@ class EPACEngine:
             raise KeyError(f"EPAC run '{run_id}' not found.")
         return state
 
+    def retry_run(self, run_id: str, *, auto_advance: bool = True, background: bool = False) -> RunState:
+        """Resume a failed or aborted run directly from the stage where it stopped, preserving prior work."""
+        state = self._require_run(run_id)
+        resume_phase = RunPhase.PLANNING
+        if state.failed_phase:
+            try:
+                resume_phase = RunPhase(state.failed_phase)
+            except ValueError:
+                resume_phase = RunPhase.PLANNING
+        else:
+            # Infer resume stage for runs created before failed_phase was tracked
+            if state.outputs and (not state.latest_output_critique or state.latest_output_critique.target_artifact_id != state.outputs[-1].id):
+                resume_phase = RunPhase.OUTPUT_CRITIQUE
+            elif state.plans and state.latest_plan_critique and state.latest_plan_critique.verdict == CriticVerdict.SATISFIED:
+                resume_phase = RunPhase.ACTING
+            elif state.plans:
+                resume_phase = RunPhase.PLAN_CRITIQUE
+            else:
+                resume_phase = RunPhase.PLANNING
+
+        state.phase = resume_phase
+        state.status = RunStatus.RUNNING
+        state.error = ""
+        state.failed_phase = ""
+        state.human_wait = None
+        self._record(
+            state,
+            stage=resume_phase.value,
+            event="retried",
+            summary=f"Retrying from `{resume_phase.value}` (preserving approved plan and workspace files).",
+            performer="expert",
+        )
+        self.store.save_run(state)
+        if auto_advance:
+            if background:
+                self.start_background(state.run_id)
+                return self._require_run(state.run_id)
+            return self.advance(state.run_id)
+        return state
+
     def _fail(self, state: RunState, message: str) -> RunState:
+        failed_stage = state.phase.value if state.phase != RunPhase.FAILED else (state.failed_phase or "unknown")
+        state.failed_phase = failed_stage
         state.status = RunStatus.FAILED
         state.phase = RunPhase.FAILED
         state.error = message
-        self._record(state, stage=state.phase.value, event="failed", summary=message)
+        self._record(state, stage=failed_stage, event="failed", summary=message)
         return state
 
     def _record(

@@ -66,7 +66,7 @@ class StageConfig(BaseModel):
     base_url: str = ""
     session: Literal["fresh", "persistent"] | None = None
     toolsets: list[str] = Field(default_factory=list)
-    max_turns: int = 35
+    max_turns: int = 60
     run_budget_seconds: int = 600
     system_prompt: str = ""
     cli_tool: str = ""          # when runner == "cli": "codex" | "claude" | "opencode"

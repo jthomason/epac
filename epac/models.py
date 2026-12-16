@@ -296,6 +296,7 @@ class RunState(BaseModel):
     refinement_log: list[RefinementEvent] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     error: str = ""
+    failed_phase: str = ""
 
     created_at: str = Field(default_factory=utcnow_iso)
     updated_at: str = Field(default_factory=utcnow_iso)

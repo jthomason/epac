@@ -70,6 +70,7 @@ def _serialize_run_for_ui(
         "human_wait": state.human_wait.model_dump(mode="json") if state.human_wait else None,
         "warnings": list(state.warnings),
         "error": state.error,
+        "failed_phase": state.failed_phase,
         "tokens": state.total_tokens(),
         "files_changed": len(out.file_deltas) if out else 0,
         "lines_added": sum(d.lines_added for d in (out.file_deltas if out else [])),
@@ -148,6 +149,8 @@ def register(ctx: Any) -> None:
             text = str(params.get("text") or "")
             if act == "ship":
                 state = engine.ship_run(rid, mode=str(params.get("ship_mode") or "merge"), notes=text)
+            elif act == "retry":
+                state = engine.retry_run(rid, auto_advance=True, background=True)
             elif act == "abort":
                 state = engine.abort_run(rid, reason=text)
             elif act == "steer":

@@ -295,3 +295,41 @@ def test_live_swap_midflight_steer_and_background_execution(git_repo: Path, tmp_
     assert final.status == RunStatus.READY_FOR_EXPERT
     assert any("Keep footprint minimal" in g.text for g in final.guidance_history)
     assert any(ev.event == "stage_swapped" for ev in final.refinement_log)
+
+
+def test_retry_failed_run_resumes_from_failed_stage(git_repo: Path, tmp_path: Path):
+    actor_attempts = 0
+    plan_attempts = 0
+
+    class FlakyActorRunner:
+        def run(self, req: RunnerRequest) -> RunnerResult:
+            nonlocal actor_attempts, plan_attempts
+            if req.phase == RunPhase.PLANNING:
+                plan_attempts += 1
+                return RunnerResult(status="ok", raw_output={"summary": "Plan", "tasks": [{"title": "Build"}]})
+            if req.phase == RunPhase.PLAN_CRITIQUE:
+                return RunnerResult(status="ok", raw_output={"verdict": "satisfied", "rationale": "ok"})
+            if req.phase == RunPhase.ACTING:
+                actor_attempts += 1
+                if actor_attempts == 1:
+                    return RunnerResult(status="error", error="Transient provider drop")
+                return RunnerResult(status="ok", raw_output={"summary": "Succeeded on retry"})
+            if req.phase == RunPhase.OUTPUT_CRITIQUE:
+                return RunnerResult(status="ok", raw_output={"verdict": "satisfied", "rationale": "clean"})
+            return RunnerResult(status="ok", raw_output={})
+
+    store = EPACStore(data_dir=tmp_path / "retry-data")
+    flaky = FlakyActorRunner()
+    engine = EPACEngine(store=store, runners={"human": HumanRunner(), "agent": flaky, "fast": flaky, "cli": flaky})
+
+    state = engine.start_run("Build game", workdir=git_repo)
+    state = engine.advance(state.run_id)
+    assert state.status == RunStatus.FAILED
+    assert state.failed_phase == "acting"
+    assert plan_attempts == 1
+
+    # Retry resumes straight at ACTING without re-running Planner!
+    resumed = engine.retry_run(state.run_id, auto_advance=True, background=False)
+    assert resumed.status == RunStatus.READY_FOR_EXPERT
+    assert plan_attempts == 1
+    assert actor_attempts == 2

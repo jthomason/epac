@@ -12,6 +12,7 @@
  */
 
 import {
+  atom,
   Badge,
   Button,
   cn,
@@ -27,13 +28,32 @@ import {
   Tip,
   TRANSCRIPT_DIRECTIVE_AREA,
   useQuery,
-  useQueryClient
+  useQueryClient,
+  useValue
 } from '@hermes/plugin-sdk'
 import { useEffect, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'epac'
 const RUNS_QUERY_KEY = ['plugin', 'epac', 'runs']
+const $focusedRunId = atom('')
+
+function openRunInMonitor(runId) {
+  if (runId) $focusedRunId.set(runId)
+  host.navigate('/epac')
+}
+
+function failedStageLabel(run) {
+  const fp = (run?.failed_phase || '').toLowerCase()
+  if (fp === 'planning') return 'Planner'
+  if (fp === 'plan_critique' || fp === 'output_critique') return 'Critic'
+  if (fp === 'acting') return 'Actor'
+  if (fp.startsWith('expert')) return 'Expert'
+  if (run?.error && /actor/i.test(run.error)) return 'Actor'
+  if (run?.error && /critic/i.test(run.error)) return 'Critic'
+  if (run?.error && /planner/i.test(run.error)) return 'Planner'
+  return 'Stage'
+}
 
 function formatElapsed(startedAtMs, nowMs) {
   if (!startedAtMs) return ''
@@ -473,7 +493,7 @@ function EpacChip() {
       ),
       onClick: () => {
         haptic('tap')
-        host.navigate('/epac')
+        openRunInMonitor(active?.run_id || '')
       },
       children: jsxs('span', {
         className: 'inline-flex items-center gap-1.5',
@@ -561,6 +581,26 @@ function InlineEpacDirective({ attrs }) {
 
       jsx(StageStrip, { run, isRunning, compact: true }),
 
+      run.status === 'failed'
+        ? jsxs('div', {
+            className: 'rounded-md border border-destructive/50 bg-destructive/10 p-2.5 text-xs',
+            children: [
+              jsx('div', {
+                className: 'font-semibold text-destructive',
+                children: `${failedStageLabel(run)} stopped with an error`
+              }),
+              jsx('div', {
+                className: 'mt-1 whitespace-pre-wrap break-words text-[11px] text-foreground',
+                children: run.error || 'Worker exited unexpectedly without returning its final summary.'
+              }),
+              jsx('div', {
+                className: 'mt-1.5 text-[11px] text-(--ui-text-secondary)',
+                children: `Your approved plan and any files already written are saved. Click Retry ${failedStageLabel(run)} below to resume right where it left off.`
+              })
+            ]
+          })
+        : null,
+
       isRunning && live.last_activity
         ? jsxs('div', {
             className: 'rounded-md border border-(--ui-stroke-tertiary) px-2.5 py-2 font-mono text-[11px]',
@@ -585,7 +625,25 @@ function InlineEpacDirective({ attrs }) {
           })
         : null,
 
-      run.status !== 'shipped' && run.status !== 'aborted'
+      run.status === 'failed'
+        ? jsxs('div', {
+            className: 'flex flex-wrap items-center gap-1.5',
+            children: [
+              jsx(Button, {
+                size: 'sm',
+                disabled: busyAction,
+                onClick: () => void doAction('retry'),
+                children: `Retry ${failedStageLabel(run)}`
+              }),
+              jsx(Button, {
+                size: 'sm',
+                variant: 'outline',
+                onClick: () => openRunInMonitor(run.run_id),
+                children: 'Inspect Details'
+              })
+            ]
+          })
+        : run.status !== 'shipped' && run.status !== 'aborted'
         ? jsxs('div', {
             className: 'flex flex-wrap items-center gap-1.5',
             children: [
@@ -613,7 +671,7 @@ function InlineEpacDirective({ attrs }) {
               jsx(Button, {
                 size: 'sm',
                 variant: 'outline',
-                onClick: () => host.navigate('/epac'),
+                onClick: () => openRunInMonitor(run.run_id),
                 children: 'Inspect Plan & Diff'
               }),
               isRunning
@@ -626,7 +684,7 @@ function InlineEpacDirective({ attrs }) {
             children: jsx(Button, {
               size: 'sm',
               variant: 'outline',
-              onClick: () => host.navigate('/epac'),
+              onClick: () => openRunInMonitor(run.run_id),
               children: 'View Full Run'
             })
           })
@@ -637,17 +695,31 @@ function InlineEpacDirective({ attrs }) {
 function EpacMonitorView({ wide = false }) {
   const qc = useQueryClient()
   const { data: runs = [], isLoading } = useEpacRuns()
-  const [selectedId, setSelectedId] = useState('')
+  const focusedId = useValue($focusedRunId)
   const [showFailed, setShowFailed] = useState(false)
   const [tab, setTab] = useState('live')
   const [steerText, setSteerText] = useState('')
   const [busyAction, setBusyAction] = useState(false)
 
-  const failedCount = runs.filter(r => r.status === 'failed' || r.status === 'aborted').length
-  const visibleRuns = showFailed ? runs : runs.filter(r => r.status !== 'failed' && r.status !== 'aborted')
+  // Always keep the latest run AND the explicitly focused run visible even if failed!
+  const latestId = runs[0]?.run_id || ''
+  const olderFailedCount = runs.filter(
+    r => (r.status === 'failed' || r.status === 'aborted') && r.run_id !== latestId && r.run_id !== focusedId
+  ).length
+  const visibleRuns = showFailed
+    ? runs
+    : runs.filter(
+        r =>
+          (r.status !== 'failed' && r.status !== 'aborted') ||
+          r.run_id === latestId ||
+          r.run_id === focusedId
+      )
   const displayRuns = visibleRuns.length ? visibleRuns : runs
 
-  const selected = displayRuns.find(r => r.run_id === selectedId) || displayRuns[0] || null
+  const selected =
+    (focusedId ? runs.find(r => r.run_id === focusedId) : null) ||
+    displayRuns[0] ||
+    null
   const isRunning = Boolean(selected && (selected.status === 'running' || selected.background_running))
   const now = useNowTick(true)
 
@@ -716,12 +788,12 @@ function EpacMonitorView({ wide = false }) {
             className: 'flex items-center justify-between',
             children: [
               jsx('span', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Recent EPAC Runs' }),
-              failedCount > 0
+              olderFailedCount > 0
                 ? jsx('button', {
                     type: 'button',
                     onClick: () => setShowFailed(v => !v),
                     className: 'text-[11px] text-(--ui-text-tertiary) hover:text-foreground',
-                    children: showFailed ? 'Hide failed/stopped' : `Show ${failedCount} failed/stopped`
+                    children: showFailed ? 'Hide older failed/stopped' : `Show ${olderFailedCount} older failed/stopped`
                   })
                 : null
             ]
@@ -735,7 +807,7 @@ function EpacMonitorView({ wide = false }) {
                   key: r.run_id,
                   type: 'button',
                   title: `${r.title} (${r.run_id})`,
-                  onClick: () => setSelectedId(r.run_id),
+                  onClick: () => $focusedRunId.set(r.run_id),
                   className: cn(
                     'inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] transition-colors',
                     r.run_id === selected.run_id
@@ -954,13 +1026,21 @@ function EpacMonitorView({ wide = false }) {
           jsxs('div', {
             className: 'flex flex-wrap items-center gap-2',
             children: [
+              selected.status === 'failed' || selected.status === 'aborted'
+                ? jsx(Button, {
+                    size: 'sm',
+                    disabled: busyAction,
+                    onClick: () => void runAction('retry'),
+                    children: `Retry ${failedStageLabel(selected)}`
+                  })
+                : null,
               selected.status === 'ready_for_expert'
                 ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void runAction('ship'), children: 'Ship & Merge' })
                 : null,
               selected.status === 'awaiting_human' && selected.human_wait?.stage === 'actor'
                 ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void runAction('done'), children: 'Ready for Critic' })
                 : null,
-              selected.status !== 'shipped' && selected.status !== 'aborted'
+              isRunning
                 ? jsx(Button, { size: 'sm', variant: 'outline', disabled: busyAction, onClick: () => void runAction('abort'), children: 'Stop Run' })
                 : null
             ]
