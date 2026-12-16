@@ -70,12 +70,15 @@ def test_trace_builder_bpmn_spans_and_tool_calls(git_repo: Path, tmp_path: Path)
     assert set(trace["diagram"]["nodes"].keys()) == {"expert", "planner", "plan_critic", "actor", "output_critic"}
     assert trace["diagram"]["nodes"]["planner"]["passes"] == 1
     assert trace["diagram"]["nodes"]["output_critic"]["status"] == "ok"
+    assert trace["total_duration_ms"] > 0
     assert len(trace["task_progress"]) == 1
     plan_spans = [s for s in trace["spans"] if s["kind"] == "plan"]
     assert len(plan_spans) == 1
+    assert "offset_pct" in plan_spans[0] and "width_pct" in plan_spans[0]
     assert len(plan_spans[0]["tool_calls"]) == 1
     assert plan_spans[0]["tool_calls"][0]["name"] == "read_file"
     assert plan_spans[0]["tool_calls"][0]["duration_ms"] == 18
+    assert "offset_pct" in plan_spans[0]["tool_calls"][0]
 
 
 def test_live_tracker_and_rpc_snapshot(tmp_path: Path):

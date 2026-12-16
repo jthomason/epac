@@ -659,9 +659,32 @@ function ToolCallRow({ call }) {
               jsx('span', { className: 'truncate text-(--ui-text-tertiary)', children: call.input_summary || '' })
             ]
           }),
-          jsx('span', {
-            className: 'shrink-0 text-[10px] text-(--ui-text-tertiary)',
-            children: call.duration_ms ? formatDurationMs(call.duration_ms) : call.status === 'running' ? 'live' : ''
+          jsxs('div', {
+            className: 'flex shrink-0 items-center gap-2',
+            children: [
+              typeof call.offset_pct === 'number'
+                ? jsx('div', {
+                    className: 'relative overflow-hidden rounded bg-(--ui-stroke-tertiary)/30',
+                    style: { width: 56, height: 6 },
+                    children: jsx('div', {
+                      style: {
+                        position: 'absolute',
+                        left: `${Math.max(0, Math.min(95, call.offset_pct))}%`,
+                        width: `${Math.max(4, Math.min(100 - call.offset_pct, call.width_pct || 4))}%`,
+                        top: 0,
+                        bottom: 0,
+                        borderRadius: 2,
+                        background: call.is_error ? '#ef4444' : 'var(--ui-accent)'
+                      }
+                    })
+                  })
+                : null,
+              jsx('span', {
+                className: 'shrink-0 text-[10px] text-(--ui-text-tertiary)',
+                style: { minWidth: 38, textAlign: 'right' },
+                children: call.duration_ms ? formatDurationMs(call.duration_ms) : call.status === 'running' ? 'live' : ''
+              })
+            ]
           })
         ]
       }),
@@ -987,11 +1010,21 @@ function SpanDetailInspector({ span, taskProgress, onOpenFile }) {
   })
 }
 
+function _waterfallBarColor(sp) {
+  if (sp.status === 'running') return 'var(--ui-accent)'
+  if (sp.status === 'failed' || sp.status === 'replan') return '#ef4444'
+  if (sp.status === 'refine') return '#f59e0b'
+  if (sp.node === 'planner') return '#6366f1'
+  if (sp.node === 'actor') return '#3b82f6'
+  if (sp.node === 'plan_critic' || sp.node === 'output_critic') return '#22c55e'
+  return '#10b981'
+}
+
 function TraceExplorer({ trace, nodeFilter, onClearFilter, onOpenFile, wide }) {
   const [selectedSpanId, setSelectedSpanId] = useState('')
   const allSpans = Array.isArray(trace?.spans) ? trace.spans : []
   const filtered = nodeFilter ? allSpans.filter(s => s.node === nodeFilter) : allSpans
-  const maxDur = Math.max(1, Number(trace?.max_duration_ms || 1))
+  const totalDur = Math.max(1, Number(trace?.total_duration_ms || trace?.max_duration_ms || 1))
   const selectedSpan =
     filtered.find(s => s.span_id === selectedSpanId) ||
     filtered[filtered.length - 1] ||
@@ -1007,15 +1040,15 @@ function TraceExplorer({ trace, nodeFilter, onClearFilter, onOpenFile, wide }) {
   return jsxs('div', {
     className: cn('flex h-full gap-3 overflow-hidden', wide ? 'flex-row' : 'flex-col'),
     children: [
-      // Left: Compact Chronological Execution Trace Rail (gives ~70-75% width to the Step Inspector!)
+      // Left: True Gantt-Style Execution Trace Waterfall (cascading timeline + ruler!)
       jsxs('div', {
         className: cn('flex flex-col gap-1.5 overflow-y-auto pr-1', wide ? 'shrink-0 border-r border-(--ui-stroke-tertiary) pr-2.5' : 'shrink-0'),
-        style: wide ? { width: 260, minWidth: 260, maxWidth: 260, flexShrink: 0 } : { maxHeight: 190 },
+        style: wide ? { width: 350, minWidth: 350, maxWidth: 350, flexShrink: 0 } : { maxHeight: 220 },
         children: [
           jsxs('div', {
             className: 'flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
             children: [
-              jsx('span', { children: `Execution Trace (${filtered.length} steps)` }),
+              jsx('span', { children: `Execution Waterfall (${filtered.length} steps)` }),
               nodeFilter
                 ? jsx('button', {
                     type: 'button',
@@ -1023,12 +1056,26 @@ function TraceExplorer({ trace, nodeFilter, onClearFilter, onOpenFile, wide }) {
                     className: 'text-(--ui-accent) hover:underline',
                     children: 'Show all'
                   })
-                : null
+                : jsx('span', { className: 'font-mono font-normal normal-case', children: formatDurationMs(totalDur) })
+            ]
+          }),
+          // Shared Waterfall Time Ruler (0s -> 25% -> 50% -> 75% -> Total)
+          jsxs('div', {
+            className: 'flex items-center justify-between rounded border border-(--ui-stroke-tertiary)/60 bg-(--chrome-action-hover)/30 px-2 py-1 font-mono text-[9.5px] text-(--ui-text-tertiary)',
+            children: [
+              jsx('span', { children: '0s' }),
+              jsx('span', { children: formatDurationMs(Math.round(totalDur * 0.25)) }),
+              jsx('span', { children: formatDurationMs(Math.round(totalDur * 0.5)) }),
+              jsx('span', { children: formatDurationMs(Math.round(totalDur * 0.75)) }),
+              jsx('span', { children: formatDurationMs(totalDur) })
             ]
           }),
           ...filtered.map(sp => {
             const isSel = selectedSpan && sp.span_id === selectedSpan.span_id
-            const pct = sp.duration_ms ? Math.max(4, Math.min(100, Math.round((sp.duration_ms / maxDur) * 100))) : 0
+            const offsetPct = Math.max(0, Math.min(97, Number(sp.offset_pct || 0)))
+            const rawWidth = Number(sp.width_pct || 0)
+            const barWidth = sp.duration_ms > 0 ? Math.max(2.5, Math.min(100 - offsetPct, rawWidth)) : 0
+            const barColor = _waterfallBarColor(sp)
             return jsxs(
               'button',
               {
@@ -1036,7 +1083,7 @@ function TraceExplorer({ trace, nodeFilter, onClearFilter, onOpenFile, wide }) {
                 type: 'button',
                 onClick: () => setSelectedSpanId(sp.span_id),
                 className: cn(
-                  'flex flex-col gap-1 rounded-md border px-2.5 py-2 text-left transition-colors',
+                  'flex flex-col gap-1 rounded-md border px-2 py-1.5 text-left transition-colors',
                   isSel
                     ? 'border-(--ui-accent) bg-(--chrome-action-hover)'
                     : 'border-(--ui-stroke-tertiary) hover:bg-(--chrome-action-hover)/40'
@@ -1064,41 +1111,57 @@ function TraceExplorer({ trace, nodeFilter, onClearFilter, onOpenFile, wide }) {
                         ]
                       }),
                       jsxs('div', {
-                        className: 'flex shrink-0 items-center gap-2 text-[10px] text-(--ui-text-tertiary)',
+                        className: 'flex shrink-0 items-center gap-1.5 text-[10px] text-(--ui-text-tertiary)',
                         children: [
-                          sp.tool_calls?.length ? jsx('span', { children: `${sp.tool_calls.length} tools` }) : null,
+                          sp.tool_calls?.length ? jsx('span', { children: `${sp.tool_calls.length}t` }) : null,
                           sp.duration_ms ? jsx('span', { className: 'font-mono', children: formatDurationMs(sp.duration_ms) }) : null
                         ]
                       })
                     ]
                   }),
-                  jsx('div', { className: 'truncate text-[11px] text-(--ui-text-secondary)', children: sp.headline }),
-                  pct > 0
-                    ? jsxs('div', {
-                        className: 'mt-0.5 flex items-center gap-2',
-                        children: [
-                          jsx('div', {
-                            className: 'h-1 flex-1 overflow-hidden rounded-full bg-(--ui-stroke-tertiary)/50',
-                            children: jsx('div', {
-                              className: cn(
-                                'h-full rounded-full',
-                                sp.status === 'running'
-                                  ? 'bg-(--ui-accent)'
-                                  : sp.status === 'failed' || sp.status === 'replan'
-                                  ? 'bg-destructive'
-                                  : sp.status === 'refine'
-                                  ? 'bg-amber-500'
-                                  : 'bg-emerald-500'
-                              ),
-                              style: { width: `${pct}%` }
-                            })
-                          }),
-                          sp.tokens?.total
-                            ? jsx('span', { className: 'shrink-0 text-[10px] text-(--ui-text-tertiary)', children: formatCompactTokens(sp.tokens.total) })
-                            : null
-                        ]
-                      })
-                    : null
+                  // True Gantt Waterfall Track with 25/50/75% gridlines and offset span bar or milestone diamond!
+                  jsxs('div', {
+                    className: 'relative overflow-hidden rounded bg-(--ui-stroke-tertiary)/25',
+                    style: { height: 10, width: '100%' },
+                    children: [
+                      jsx('div', { style: { position: 'absolute', left: '25%', top: 0, bottom: 0, width: 1, background: 'var(--ui-stroke-tertiary)', opacity: 0.45 } }),
+                      jsx('div', { style: { position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, background: 'var(--ui-stroke-tertiary)', opacity: 0.45 } }),
+                      jsx('div', { style: { position: 'absolute', left: '75%', top: 0, bottom: 0, width: 1, background: 'var(--ui-stroke-tertiary)', opacity: 0.45 } }),
+                      barWidth > 0
+                        ? jsx('div', {
+                            style: {
+                              position: 'absolute',
+                              left: `${offsetPct}%`,
+                              width: `${barWidth}%`,
+                              top: 1,
+                              bottom: 1,
+                              borderRadius: 3,
+                              background: barColor
+                            }
+                          })
+                        : jsx('div', {
+                            title: 'Milestone event',
+                            style: {
+                              position: 'absolute',
+                              left: `calc(${offsetPct}% - 3px)`,
+                              top: 2,
+                              width: 6,
+                              height: 6,
+                              transform: 'rotate(45deg)',
+                              background: barColor
+                            }
+                          })
+                    ]
+                  }),
+                  jsxs('div', {
+                    className: 'flex items-center justify-between gap-2 text-[10px] text-(--ui-text-secondary)',
+                    children: [
+                      jsx('span', { className: 'truncate', children: sp.headline }),
+                      sp.tokens?.total
+                        ? jsx('span', { className: 'shrink-0 text-(--ui-text-tertiary)', children: formatCompactTokens(sp.tokens.total) })
+                        : null
+                    ]
+                  })
                 ]
               },
               sp.span_id

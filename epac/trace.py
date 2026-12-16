@@ -448,7 +448,28 @@ def build_run_trace(store: EPACStore, state: RunState) -> dict[str, Any]:
             }
         )
 
-    # 7. Compute BPMN/BPEL node & edge aggregates
+    # 7. Compute true Gantt waterfall offsets (active-elapsed timeline so human pauses don't crush bars)
+    total_active_ms = sum(max(0, int(sp.get("duration_ms") or 0)) for sp in spans) or 1
+    cursor_ms = 0
+    for sp in spans:
+        dur_ms = max(0, int(sp.get("duration_ms") or 0))
+        sp["start_offset_ms"] = cursor_ms
+        sp["end_offset_ms"] = cursor_ms + dur_ms
+        sp["offset_pct"] = round((cursor_ms / total_active_ms) * 100.0, 2)
+        sp["width_pct"] = round((dur_ms / total_active_ms) * 100.0, 2) if dur_ms > 0 else 0.0
+        # Also compute relative tool waterfall bars within each span
+        t_calls = sp.get("tool_calls") or []
+        if t_calls:
+            tool_total_ms = sum(max(1, int(c.get("duration_ms") or 0)) for c in t_calls) or 1
+            t_cur = 0
+            for c in t_calls:
+                c_dur = max(0, int(c.get("duration_ms") or 0))
+                c["offset_pct"] = round((t_cur / tool_total_ms) * 100.0, 2)
+                c["width_pct"] = round((max(1, c_dur) / tool_total_ms) * 100.0, 2)
+                t_cur += max(1, c_dur)
+        cursor_ms += dur_ms
+
+    # 8. Compute BPMN/BPEL node & edge aggregates
     max_dur = max((int(sp.get("duration_ms") or 0) for sp in spans), default=1) or 1
 
     def _node_stats(node_id: str, stage_key: str, label: str) -> dict[str, Any]:
@@ -536,6 +557,7 @@ def build_run_trace(store: EPACStore, state: RunState) -> dict[str, Any]:
         "status": state.status.value,
         "phase": state.phase.value,
         "max_duration_ms": max_dur,
+        "total_duration_ms": total_active_ms,
         "diagram": diagram,
         "task_progress": _compute_task_progress(state, live),
         "spans": spans,
