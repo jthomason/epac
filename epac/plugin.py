@@ -45,6 +45,32 @@ def _serialize_run_for_ui(
     live = read_live_state(store.run_dir(state.run_id))
     critique = state.latest_output_critique or state.latest_plan_critique
     out = state.latest_output
+    ws_root = Path(state.workspace_path).resolve() if state.workspace_path else None
+    file_rows = [
+        {
+            "path": d.path,
+            "action": d.action,
+            "lines_added": d.lines_added,
+            "lines_removed": d.lines_removed,
+        }
+        for d in (out.file_deltas if out else [])
+    ]
+    preview_files: list[str] = []
+    if out and ws_root and ws_root.exists():
+        # Prefer interactive HTML entrypoints first (e.g. index.html), then markdown/pdf artifacts
+        html_hits = [
+            d.path for d in out.file_deltas
+            if d.action != "deleted" and d.path.lower().endswith((".html", ".htm")) and (ws_root / d.path).is_file()
+        ]
+        html_hits.sort(key=lambda p: (0 if Path(p).name.lower() == "index.html" else 1, p))
+        preview_files.extend(html_hits[:3])
+        if out.artifact_path and Path(out.artifact_path).is_file():
+            try:
+                rel = str(Path(out.artifact_path).resolve().relative_to(ws_root))
+                if rel not in preview_files:
+                    preview_files.append(rel)
+            except ValueError:
+                pass
     payload: dict[str, Any] = {
         "run_id": state.run_id,
         "title": state.title,
@@ -55,6 +81,7 @@ def _serialize_run_for_ui(
         "plan_round": state.plan_round,
         "actor_round": state.actor_round,
         "replan_count": state.replan_count,
+        "source_workdir": state.source_workdir,
         "worktree_branch": state.worktree_branch,
         "workspace_path": state.workspace_path,
         "background_running": engine.is_running_background(state.run_id),
@@ -63,6 +90,12 @@ def _serialize_run_for_ui(
             for s in ("expert", "planner", "actor", "critic")
         },
         "live": live,
+        "output_summary": out.summary if out else "",
+        "output_notes": out.notes if out else "",
+        "files": file_rows,
+        "preview_files": preview_files,
+        "critic_rationale": critique.rationale if critique else "",
+        "critic_verdict": critique.verdict.value if critique else "",
         "guidance_checks": [r.model_dump(mode="json") for r in (critique.guidance_checks if critique else [])],
         "must_fix_count": len(critique.must_fix) if critique else 0,
         "suggestions": [f.model_dump(mode="json") for f in (critique.suggestions if critique else [])],
@@ -147,6 +180,30 @@ def register(ctx: Any) -> None:
             rid = str(params.get("run_id") or "latest")
             act = str(params.get("action") or "").strip().lower()
             text = str(params.get("text") or "")
+            if act == "open":
+                import os
+                import subprocess
+                import sys
+
+                st = store.load_run(rid)
+                if st is None:
+                    raise KeyError(f"EPAC run '{rid}' not found.")
+                ws = Path(st.workspace_path).resolve()
+                rel_file = str(params.get("file") or "").strip()
+                target = (ws / rel_file).resolve() if rel_file else ws
+                try:
+                    target.relative_to(ws)
+                except ValueError as exc:
+                    raise ValueError("Refusing to open path outside run workspace.") from exc
+                if not target.exists():
+                    raise FileNotFoundError(f"File not found: {target}")
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", str(target)])
+                elif sys.platform.startswith("linux"):
+                    subprocess.Popen(["xdg-open", str(target)])
+                elif hasattr(os, "startfile"):
+                    os.startfile(str(target))  # type: ignore[attr-defined]
+                return {"ok": True, "opened": str(target)}
             if act == "ship":
                 state = engine.ship_run(rid, mode=str(params.get("ship_mode") or "merge"), notes=text)
             elif act == "retry":

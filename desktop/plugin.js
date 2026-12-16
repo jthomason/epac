@@ -37,9 +37,11 @@ import { jsx, jsxs } from 'react/jsx-runtime'
 const ID = 'epac'
 const RUNS_QUERY_KEY = ['plugin', 'epac', 'runs']
 const $focusedRunId = atom('')
+const $focusedTab = atom('live')
 
-function openRunInMonitor(runId) {
+function openRunInMonitor(runId, tab = 'live') {
   if (runId) $focusedRunId.set(runId)
+  if (tab) $focusedTab.set(tab)
   host.navigate('/epac')
 }
 
@@ -514,6 +516,8 @@ function InlineEpacDirective({ attrs }) {
   const qc = useQueryClient()
   const { data: runs = [] } = useEpacRuns()
   const [steerText, setSteerText] = useState('')
+  const [showChecks, setShowChecks] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const [busyAction, setBusyAction] = useState(false)
 
   const run = runId === 'latest' ? runs[0] : runs.find(r => r.run_id === runId) || runs[0]
@@ -531,7 +535,14 @@ function InlineEpacDirective({ attrs }) {
   const headline = humanHeadline(run)
   const elapsed = isRunning ? formatElapsed(live.stage_started_at_ms, now) : ''
   const activityTail = Array.isArray(live.activity_tail) ? live.activity_tail.slice(-4).reverse() : []
-  const recentLog = Array.isArray(run.refinement_log) ? run.refinement_log.slice(-4) : []
+  const recentLog = Array.isArray(run.refinement_log) ? run.refinement_log : []
+  const files = Array.isArray(run.files) ? run.files : []
+  const previewFiles = Array.isArray(run.preview_files) ? run.preview_files : []
+  const checks = Array.isArray(run.checks) ? run.checks : []
+  const passedChecks = checks.filter(c => c.passed).length
+  const guidanceChecks = Array.isArray(run.guidance_checks) ? run.guidance_checks : []
+  const passedGuidance = guidanceChecks.filter(c => c.status === 'pass').length
+  const suggestions = Array.isArray(run.suggestions) ? run.suggestions : []
 
   async function doAction(action, extra = {}) {
     if (busyAction) return
@@ -540,7 +551,9 @@ function InlineEpacDirective({ attrs }) {
     try {
       await host.request('plugin.epac.action', { run_id: run.run_id, action, ...extra })
       if (action === 'steer') setSteerText('')
-      await qc.invalidateQueries({ queryKey: RUNS_QUERY_KEY })
+      if (action !== 'open') {
+        await qc.invalidateQueries({ queryKey: RUNS_QUERY_KEY })
+      }
     } catch (err) {
       host.notify({ kind: 'error', message: `EPAC ${action} failed: ${err?.message || err}` })
     } finally {
@@ -613,14 +626,141 @@ function InlineEpacDirective({ attrs }) {
           })
         : null,
 
-      !isRunning && recentLog.length
+      !isRunning && (run.output_summary || run.critic_rationale || files.length)
         ? jsxs('div', {
-            className: 'flex flex-col gap-1 rounded-md border border-(--ui-stroke-tertiary) px-2.5 py-2',
+            className: 'flex flex-col gap-2 rounded-md border border-(--ui-stroke-tertiary) p-3',
             children: [
-              jsx('div', { className: 'text-[10px] font-semibold uppercase text-(--ui-text-tertiary)', children: 'What EPAC Did' }),
-              ...recentLog.map((ev, i) =>
-                jsx('div', { key: i, className: 'text-[11px] text-(--ui-text-secondary)', children: `• ${ev.summary}` }, i)
-              )
+              // What Was Built
+              run.output_summary
+                ? jsxs('div', {
+                    children: [
+                      jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'What Was Built' }),
+                      jsx('p', { className: 'mt-1 text-xs leading-relaxed text-foreground', children: run.output_summary })
+                    ]
+                  })
+                : null,
+
+              // Files changed + verification chips
+              files.length || checks.length
+                ? jsxs('div', {
+                    className: 'flex flex-wrap items-center gap-1.5',
+                    children: [
+                      ...files.map((f, i) =>
+                        jsx(
+                          'button',
+                          {
+                            key: i,
+                            type: 'button',
+                            title: `Click to open ${f.path}`,
+                            onClick: () => void doAction('open', { file: f.path }),
+                            className: 'inline-flex items-center gap-1 rounded border border-(--ui-stroke-tertiary) px-2 py-0.5 font-mono text-[11px] text-foreground hover:border-(--ui-accent) hover:bg-(--chrome-action-hover)',
+                            children: `${f.action === 'created' ? '+' : f.action === 'deleted' ? '-' : 'M'} ${f.path} (+${f.lines_added}${f.lines_removed ? `/-${f.lines_removed}` : ''})`
+                          },
+                          i
+                        )
+                      ),
+                      checks.length
+                        ? jsx(Badge, {
+                            variant: 'outline',
+                            children: `${passedChecks}/${checks.length} tests passed`
+                          })
+                        : null,
+                      guidanceChecks.length
+                        ? jsx(Badge, {
+                            variant: 'outline',
+                            children: `${passedGuidance}/${guidanceChecks.length} requirements verified`
+                          })
+                        : null
+                    ]
+                  })
+                : null,
+
+              // Critic verdict summary
+              run.critic_rationale
+                ? jsxs('div', {
+                    className: 'border-t border-(--ui-stroke-tertiary) pt-2',
+                    children: [
+                      jsxs('div', {
+                        className: 'flex items-center justify-between',
+                        children: [
+                          jsx('span', {
+                            className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
+                            children: `Critic Review (${shortModel(run.stages?.critic)})`
+                          }),
+                          guidanceChecks.length || suggestions.length
+                            ? jsx('button', {
+                                type: 'button',
+                                onClick: () => setShowChecks(v => !v),
+                                className: 'text-[11px] text-(--ui-accent) hover:underline',
+                                children: showChecks
+                                  ? 'Hide checklist'
+                                  : `Show ${guidanceChecks.length} checks${suggestions.length ? ` & ${suggestions.length} notes` : ''}`
+                              })
+                            : null
+                        ]
+                      }),
+                      jsx('p', { className: 'mt-1 text-[11px] leading-relaxed text-(--ui-text-secondary)', children: run.critic_rationale }),
+                      showChecks
+                        ? jsxs('div', {
+                            className: 'mt-2 flex flex-col gap-1',
+                            children: [
+                              ...guidanceChecks.map((row, idx) =>
+                                jsxs(
+                                  'div',
+                                  {
+                                    key: idx,
+                                    className: 'flex items-start gap-1.5 text-[11px]',
+                                    children: [
+                                      jsx(StatusDot, {
+                                        className: 'mt-1.5 shrink-0',
+                                        tone: row.status === 'pass' ? 'good' : row.status === 'fail' ? 'bad' : 'warn'
+                                      }),
+                                      jsx('span', { children: `${row.criterion}` })
+                                    ]
+                                  },
+                                  idx
+                                )
+                              ),
+                              suggestions.length
+                                ? jsxs('div', {
+                                    className: 'mt-1.5 border-t border-(--ui-stroke-tertiary) pt-1.5',
+                                    children: [
+                                      jsx('div', { className: 'text-[10px] font-semibold uppercase text-(--ui-text-tertiary)', children: 'Non-blocking Critic Notes' }),
+                                      ...suggestions.map((s, idx) =>
+                                        jsx('div', { key: idx, className: 'text-[11px] text-(--ui-text-tertiary)', children: `• ${s.message}` }, idx)
+                                      )
+                                    ]
+                                  })
+                                : null
+                            ]
+                          })
+                        : null
+                    ]
+                  })
+                : null,
+
+              // Collapsible loop history (so process logs never crowd out the deliverable)
+              recentLog.length
+                ? jsxs('div', {
+                    className: 'border-t border-(--ui-stroke-tertiary) pt-1.5',
+                    children: [
+                      jsx('button', {
+                        type: 'button',
+                        onClick: () => setShowHistory(v => !v),
+                        className: 'text-[11px] text-(--ui-text-tertiary) hover:text-foreground',
+                        children: showHistory ? 'Hide loop history' : `Loop history (${recentLog.length} steps)`
+                      }),
+                      showHistory
+                        ? jsx('div', {
+                            className: 'mt-1 flex flex-col gap-0.5',
+                            children: recentLog.map((ev, i) =>
+                              jsx('div', { key: i, className: 'text-[11px] text-(--ui-text-tertiary)', children: `• [${ev.stage}] ${ev.summary}` }, i)
+                            )
+                          })
+                        : null
+                    ]
+                  })
+                : null
             ]
           })
         : null,
@@ -638,8 +778,81 @@ function InlineEpacDirective({ attrs }) {
               jsx(Button, {
                 size: 'sm',
                 variant: 'outline',
-                onClick: () => openRunInMonitor(run.run_id),
+                onClick: () => openRunInMonitor(run.run_id, 'live'),
                 children: 'Inspect Details'
+              })
+            ]
+          })
+        : run.status === 'ready_for_expert'
+        ? jsxs('div', {
+            className: 'flex flex-col gap-2 rounded-md border border-(--ui-accent)/40 bg-(--chrome-action-hover)/50 p-2.5',
+            children: [
+              jsx('div', {
+                className: 'text-[11px] text-foreground',
+                children: previewFiles.length
+                  ? `Step 1: Try ${previewFiles[0]} or inspect the diff. Step 2: Click Ship & Merge to merge into main, or type feedback below to refine.`
+                  : 'Step 1: Review the summary and diff. Step 2: Click Ship & Merge to merge into main, or type feedback below to refine.'
+              }),
+              jsxs('div', {
+                className: 'flex flex-wrap items-center gap-1.5',
+                children: [
+                  ...previewFiles.slice(0, 2).map((pf, idx) =>
+                    jsx(
+                      Button,
+                      {
+                        key: idx,
+                        size: 'sm',
+                        variant: 'secondary',
+                        disabled: busyAction,
+                        onClick: () => void doAction('open', { file: pf }),
+                        children: pf.endsWith('.html') ? `Play / Open ${pf}` : `Open ${pf}`
+                      },
+                      idx
+                    )
+                  ),
+                  jsx(Button, {
+                    size: 'sm',
+                    variant: 'outline',
+                    onClick: () => openRunInMonitor(run.run_id, 'diff'),
+                    children: 'View Diff'
+                  }),
+                  jsx(Button, {
+                    size: 'sm',
+                    variant: 'outline',
+                    disabled: busyAction,
+                    onClick: () => void doAction('open'),
+                    children: 'Open Folder'
+                  }),
+                  jsx(Button, {
+                    size: 'sm',
+                    disabled: busyAction,
+                    onClick: () => void doAction('ship'),
+                    children: 'Ship & Merge'
+                  })
+                ]
+              }),
+              jsxs('div', {
+                className: 'flex items-center gap-1.5',
+                children: [
+                  jsx(Input, {
+                    value: steerText,
+                    onChange: e => setSteerText(e.target.value),
+                    placeholder: 'Want changes before shipping? Type guidance here…',
+                    className: 'h-7 flex-1 text-xs',
+                    onKeyDown: e => {
+                      if (e.key === 'Enter' && steerText.trim()) {
+                        void doAction('steer', { text: steerText.trim() })
+                      }
+                    }
+                  }),
+                  jsx(Button, {
+                    size: 'sm',
+                    variant: 'secondary',
+                    disabled: busyAction || !steerText.trim(),
+                    onClick: () => void doAction('steer', { text: steerText.trim() }),
+                    children: 'Refine'
+                  })
+                ]
               })
             ]
           })
@@ -647,13 +860,10 @@ function InlineEpacDirective({ attrs }) {
         ? jsxs('div', {
             className: 'flex flex-wrap items-center gap-1.5',
             children: [
-              run.status === 'ready_for_expert'
-                ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void doAction('ship'), children: 'Ship & Merge' })
-                : null,
               jsx(Input, {
                 value: steerText,
                 onChange: e => setSteerText(e.target.value),
-                placeholder: 'Send follow-up guidance…',
+                placeholder: 'Send mid-flight guidance…',
                 className: 'h-7 min-w-[180px] flex-1 text-xs',
                 onKeyDown: e => {
                   if (e.key === 'Enter' && steerText.trim()) {
@@ -671,22 +881,38 @@ function InlineEpacDirective({ attrs }) {
               jsx(Button, {
                 size: 'sm',
                 variant: 'outline',
-                onClick: () => openRunInMonitor(run.run_id),
-                children: 'Inspect Plan & Diff'
+                onClick: () => openRunInMonitor(run.run_id, 'live'),
+                children: 'Open Monitor'
               }),
               isRunning
                 ? jsx(Button, { size: 'sm', variant: 'outline', disabled: busyAction, onClick: () => void doAction('abort'), children: 'Stop' })
                 : null
             ]
           })
-        : jsx('div', {
-            className: 'flex items-center gap-1.5',
-            children: jsx(Button, {
-              size: 'sm',
-              variant: 'outline',
-              onClick: () => openRunInMonitor(run.run_id),
-              children: 'View Full Run'
-            })
+        : jsxs('div', {
+            className: 'flex flex-wrap items-center gap-1.5',
+            children: [
+              ...previewFiles.slice(0, 1).map((pf, idx) =>
+                jsx(
+                  Button,
+                  {
+                    key: idx,
+                    size: 'sm',
+                    variant: 'secondary',
+                    disabled: busyAction,
+                    onClick: () => void doAction('open', { file: pf }),
+                    children: `Open ${pf}`
+                  },
+                  idx
+                )
+              ),
+              jsx(Button, {
+                size: 'sm',
+                variant: 'outline',
+                onClick: () => openRunInMonitor(run.run_id, 'diff'),
+                children: 'View Full Run'
+              })
+            ]
           })
     ]
   })
@@ -696,8 +922,9 @@ function EpacMonitorView({ wide = false }) {
   const qc = useQueryClient()
   const { data: runs = [], isLoading } = useEpacRuns()
   const focusedId = useValue($focusedRunId)
+  const tab = useValue($focusedTab)
+  const setTab = next => $focusedTab.set(next)
   const [showFailed, setShowFailed] = useState(false)
-  const [tab, setTab] = useState('live')
   const [steerText, setSteerText] = useState('')
   const [busyAction, setBusyAction] = useState(false)
 
@@ -913,6 +1140,68 @@ function EpacMonitorView({ wide = false }) {
             : jsxs('div', {
                 className: 'flex flex-col gap-3.5 pb-2',
                 children: [
+                  selected.output_summary || selected.preview_files?.length
+                    ? jsxs('div', {
+                        className: 'rounded-md border border-(--ui-stroke-tertiary) p-3',
+                        children: [
+                          jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'What Was Built' }),
+                          selected.output_summary
+                            ? jsx('p', { className: 'mt-1 text-xs leading-relaxed text-foreground', children: selected.output_summary })
+                            : null,
+                          jsxs('div', {
+                            className: 'mt-2 flex flex-wrap items-center gap-1.5',
+                            children: [
+                              ...(selected.preview_files || []).map((pf, idx) =>
+                                jsx(
+                                  Button,
+                                  {
+                                    key: idx,
+                                    size: 'sm',
+                                    variant: 'secondary',
+                                    disabled: busyAction,
+                                    onClick: () => void runAction('open', { file: pf }),
+                                    children: pf.endsWith('.html') ? `Play / Open ${pf}` : `Open ${pf}`
+                                  },
+                                  idx
+                                )
+                              ),
+                              jsx(Button, {
+                                size: 'sm',
+                                variant: 'outline',
+                                disabled: busyAction,
+                                onClick: () => void runAction('open'),
+                                children: 'Open Folder'
+                              }),
+                              ...(selected.files || []).map((f, idx) =>
+                                jsx(
+                                  Badge,
+                                  {
+                                    key: `f-${idx}`,
+                                    variant: 'outline',
+                                    children: `${f.action === 'created' ? '+' : 'M'} ${f.path} (+${f.lines_added})`
+                                  },
+                                  `f-${idx}`
+                                )
+                              )
+                            ]
+                          })
+                        ]
+                      })
+                    : null,
+
+                  selected.critic_rationale
+                    ? jsxs('div', {
+                        className: 'rounded-md border border-(--ui-stroke-tertiary) p-3',
+                        children: [
+                          jsx('div', {
+                            className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
+                            children: `Critic Review (${shortModel(selected.stages?.critic)})`
+                          }),
+                          jsx('p', { className: 'mt-1 text-xs leading-relaxed text-(--ui-text-secondary)', children: selected.critic_rationale })
+                        ]
+                      })
+                    : null,
+
                   selected.guidance_checks?.length
                     ? jsxs('div', {
                         className: 'flex flex-col gap-1.5',
