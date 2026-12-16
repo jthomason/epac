@@ -1,10 +1,10 @@
 /**
  * EPAC Live Monitor — Native Hermes Desktop Plugin
  *
- * Surfaces:
- * 1. Left Sidebar Nav item ("EPAC") -> full `/epac` Mission Control page
- * 2. Inline live chat directive `::epac{id="<run_id>"}` -> auto-updating card inside chat
- * 3. Dockable Right Pane ("EPAC") -> watch live beside any conversation
+ * Human-readable, zero-JSON live visibility into EPAC runs:
+ * 1. Inline live chat card (`::epac{id="<run_id>"}`) right inside the Hermes session
+ * 2. Dockable Right Pane ("EPAC") beside any chat
+ * 3. Left Sidebar ("EPAC") -> full `/epac` Mission Control page
  * 4. Statusbar Chip (`statusBar.right`) + ⌘K Command Palette entry
  *
  * Plain ESM, loaded uncompiled by Hermes Desktop.
@@ -43,8 +43,22 @@ function formatElapsed(startedAtMs, nowMs) {
   return `${min}m ${sec % 60}s`
 }
 
+function formatAgo(isoStr, nowMs) {
+  if (!isoStr) return ''
+  const ts = Date.parse(isoStr)
+  if (!Number.isFinite(ts)) return ''
+  const sec = Math.max(0, Math.floor((nowMs - ts) / 1000))
+  if (sec < 60) return 'just now'
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `${min}m ago`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `${hr}h ago`
+  return `${Math.floor(hr / 24)}d ago`
+}
+
 function shortModel(name) {
   if (!name) return '—'
+  if (name === 'human') return 'You (Human)'
   const parts = String(name).split('/')
   return parts[parts.length - 1]
 }
@@ -52,8 +66,87 @@ function shortModel(name) {
 function statusTone(status) {
   if (status === 'running' || status === 'pending') return 'good'
   if (status === 'ready_for_expert' || status === 'awaiting_human') return 'warn'
+  if (status === 'shipped') return 'good'
   if (status === 'failed') return 'bad'
   return 'muted'
+}
+
+function humanStatusLabel(status) {
+  switch (status) {
+    case 'running':
+      return 'Running'
+    case 'pending':
+      return 'Starting'
+    case 'ready_for_expert':
+      return 'Ready for Sign-Off'
+    case 'awaiting_human':
+      return 'Needs Your Input'
+    case 'shipped':
+      return 'Shipped'
+    case 'aborted':
+      return 'Stopped'
+    case 'failed':
+      return 'Failed'
+    default:
+      return status || 'Unknown'
+  }
+}
+
+function humanHeadline(run) {
+  const stg = activeStageForPhase(run.phase)
+  const model = shortModel(run.stages?.[stg])
+  if (run.status === 'ready_for_expert') {
+    const passes = run.actor_round || 1
+    const files = run.files_changed || 0
+    return {
+      title: 'Ready for your sign-off',
+      detail: `Critic approved after ${passes} pass${passes === 1 ? '' : 'es'}${files ? ` (${files} files changed)` : ''}. Review the summary or diff below, then click Ship & Merge or send follow-up guidance to refine further.`
+    }
+  }
+  if (run.status === 'awaiting_human') {
+    return {
+      title: `Waiting on you (${run.human_wait?.stage || 'expert'} seat)`,
+      detail: run.human_wait?.prompt || 'Provide your input below to continue the loop.'
+    }
+  }
+  if (run.status === 'shipped') {
+    return {
+      title: 'Shipped and merged',
+      detail: run.worktree_branch
+        ? `Approved changes from ${run.worktree_branch} have been merged.`
+        : 'Approved output has been finalized.'
+    }
+  }
+  if (run.status === 'aborted') {
+    return { title: 'Run stopped', detail: run.error || 'Stopped before shipping.' }
+  }
+  if (run.status === 'failed') {
+    return { title: 'Stopped with an error', detail: run.error || 'A worker stage encountered an error.' }
+  }
+  switch (run.phase) {
+    case 'planning':
+      return {
+        title: `Planner (${model}) is drafting a plan`,
+        detail: 'Reading your workspace and turning your guidance into concrete tasks and a definition of done.'
+      }
+    case 'plan_critique':
+      return {
+        title: `Critic (${model}) is reviewing the plan`,
+        detail: 'Checking for gaps, edge cases, and weak assumptions before any code is written.'
+      }
+    case 'acting':
+      return {
+        title: `Actor (${model}) is building in an isolated branch`,
+        detail: 'Editing files and running real verification checks.'
+      }
+    case 'output_critique':
+      return {
+        title: `Critic (${model}) is verifying the output`,
+        detail: 'Inspecting the real diff and tests against your original guidance with fresh eyes.'
+      }
+    default:
+      return { title: 'EPAC loop active', detail: 'Working through refinement stages.' }
+  }
 }
 
 function activeStageForPhase(phase) {
@@ -72,6 +165,33 @@ function activeStageForPhase(phase) {
     default:
       return ''
   }
+}
+
+function stageSubtext(run, key, activeStage, isRunning) {
+  if (key === activeStage) {
+    if (run.status === 'ready_for_expert') return 'Awaiting sign-off'
+    if (run.status === 'awaiting_human') return 'Your turn'
+    if (isRunning) return 'Working now…'
+  }
+  if (key === 'expert') {
+    return run.status === 'shipped' ? 'Approved' : 'Guides & ships'
+  }
+  if (key === 'planner') {
+    return run.plan_round > 0 ? `Plan pass ${run.plan_round}` : 'Pending'
+  }
+  if (key === 'actor') {
+    if (run.actor_round > 0) {
+      return run.files_changed ? `Pass ${run.actor_round} · ${run.files_changed} files` : `Pass ${run.actor_round}`
+    }
+    return 'Waiting on plan'
+  }
+  if (key === 'critic') {
+    if (run.status === 'ready_for_expert' || run.status === 'shipped') return 'Satisfied'
+    if (run.phase === 'plan_critique') return 'Checking plan'
+    if (run.phase === 'output_critique') return 'Checking output'
+    return 'Reviews every step'
+  }
+  return ''
 }
 
 function useNowTick(enabled) {
@@ -97,7 +217,7 @@ function useEpacRuns() {
     queryKey: RUNS_QUERY_KEY,
     queryFn: async () => {
       try {
-        const res = await host.request('plugin.epac.runs', { limit: 15 })
+        const res = await host.request('plugin.epac.runs', { limit: 20 })
         return Array.isArray(res?.runs) ? res.runs : []
       } catch {
         return []
@@ -108,6 +228,203 @@ function useEpacRuns() {
       const hasActive = list.some(r => r.status === 'running' || r.background_running)
       return hasActive ? 1500 : 6000
     }
+  })
+}
+
+function StageStrip({ run, isRunning, compact = false }) {
+  const activeStage = activeStageForPhase(run.phase)
+  const stages = [
+    ['1. Expert', 'expert'],
+    ['2. Planner', 'planner'],
+    ['3. Actor', 'actor'],
+    ['4. Critic', 'critic']
+  ]
+  return jsx('div', {
+    className: cn('grid gap-1.5', compact ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-4'),
+    children: stages.map(([label, key]) => {
+      const isActive =
+        key === activeStage &&
+        (isRunning || run.status === 'ready_for_expert' || run.status === 'awaiting_human')
+      return jsxs(
+        'div',
+        {
+          key,
+          className: cn(
+            'rounded-md border px-2.5 py-2 transition-colors',
+            isActive
+              ? 'border-(--ui-accent) bg-(--chrome-action-hover)'
+              : 'border-(--ui-stroke-tertiary)'
+          ),
+          children: [
+            jsxs('div', {
+              className: 'flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
+              children: [
+                jsx('span', { children: label }),
+                isActive && isRunning
+                  ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
+                  : isActive
+                  ? jsx(StatusDot, { tone: statusTone(run.status) })
+                  : null
+              ]
+            }),
+            jsx('div', {
+              className: 'mt-0.5 truncate text-xs font-medium text-foreground',
+              title: run.stages?.[key] || '',
+              children: shortModel(run.stages?.[key])
+            }),
+            jsx('div', {
+              className: 'mt-0.5 truncate text-[10px] text-(--ui-text-tertiary)',
+              children: stageSubtext(run, key, activeStage, isRunning)
+            })
+          ]
+        },
+        key
+      )
+    })
+  })
+}
+
+function PlanCards({ plan }) {
+  if (!plan) {
+    return jsx('div', {
+      className: 'rounded-md border border-(--ui-stroke-tertiary) p-3 text-xs text-(--ui-text-tertiary)',
+      children: 'Planner has not published a plan yet.'
+    })
+  }
+  const tasks = Array.isArray(plan.tasks) ? plan.tasks : []
+  const dod = Array.isArray(plan.definition_of_done) ? plan.definition_of_done : []
+  const decisions = Array.isArray(plan.design_decisions) ? plan.design_decisions : []
+  const risks = Array.isArray(plan.risks) ? plan.risks : []
+
+  return jsxs('div', {
+    className: 'flex flex-col gap-4 pb-2',
+    children: [
+      jsxs('div', {
+        className: 'rounded-md border border-(--ui-stroke-tertiary) p-3',
+        children: [
+          jsxs('div', {
+            className: 'flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
+            children: [
+              jsx('span', { children: 'Approach Summary' }),
+              jsx('span', { children: `Cycle ${plan.cycle || 1} · Plan pass ${plan.plan_round || 1}` })
+            ]
+          }),
+          jsx('p', { className: 'mt-1.5 text-xs leading-relaxed text-foreground', children: plan.summary })
+        ]
+      }),
+
+      dod.length
+        ? jsxs('div', {
+            className: 'flex flex-col gap-1.5',
+            children: [
+              jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Definition of Done' }),
+              ...dod.map((item, idx) =>
+                jsxs(
+                  'div',
+                  {
+                    key: idx,
+                    className: 'flex items-start gap-2 rounded-md border border-(--ui-stroke-tertiary) px-2.5 py-1.5 text-xs text-(--ui-text-secondary)',
+                    children: [
+                      jsx(StatusDot, { className: 'mt-1.5 shrink-0', tone: 'good' }),
+                      jsx('span', { children: item })
+                    ]
+                  },
+                  idx
+                )
+              )
+            ]
+          })
+        : null,
+
+      tasks.length
+        ? jsxs('div', {
+            className: 'flex flex-col gap-2',
+            children: [
+              jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: `Tasks (${tasks.length})` }),
+              ...tasks.map((task, idx) =>
+                jsxs(
+                  'div',
+                  {
+                    key: task.id || idx,
+                    className: 'rounded-md border border-(--ui-stroke-tertiary) p-3',
+                    children: [
+                      jsx('div', { className: 'text-xs font-semibold text-foreground', children: `${idx + 1}. ${task.title}` }),
+                      task.description
+                        ? jsx('p', { className: 'mt-1 text-xs leading-relaxed text-(--ui-text-secondary)', children: task.description })
+                        : null,
+                      Array.isArray(task.files) && task.files.length
+                        ? jsx('div', {
+                            className: 'mt-2 flex flex-wrap gap-1',
+                            children: task.files.map((f, i) =>
+                              jsx(Badge, { key: i, variant: 'outline', children: f }, i)
+                            )
+                          })
+                        : null,
+                      task.verification
+                        ? jsxs('div', {
+                            className: 'mt-2 text-[11px] text-(--ui-text-tertiary)',
+                            children: [jsx('strong', { children: 'Verify: ' }), task.verification]
+                          })
+                        : null
+                    ]
+                  },
+                  task.id || idx
+                )
+              )
+            ]
+          })
+        : null,
+
+      decisions.length
+        ? jsxs('div', {
+            className: 'flex flex-col gap-1',
+            children: [
+              jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Design Decisions' }),
+              ...decisions.map((d, i) =>
+                jsx('div', { key: i, className: 'text-xs text-(--ui-text-secondary)', children: `• ${d}` }, i)
+              )
+            ]
+          })
+        : null,
+
+      risks.length
+        ? jsxs('div', {
+            className: 'flex flex-col gap-1',
+            children: [
+              jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Risks & Edge Cases' }),
+              ...risks.map((r, i) =>
+                jsx('div', { key: i, className: 'text-xs text-(--ui-text-secondary)', children: `• ${r}` }, i)
+              )
+            ]
+          })
+        : null
+    ]
+  })
+}
+
+function ColorDiff({ diffText }) {
+  if (!diffText) {
+    return jsx('div', {
+      className: 'rounded-md border border-(--ui-stroke-tertiary) p-3 text-xs text-(--ui-text-tertiary)',
+      children: 'No code or document changes captured yet — waiting for Actor to finish a pass.'
+    })
+  }
+  const lines = String(diffText).split('\n')
+  return jsx('div', {
+    className: 'rounded-md border border-(--ui-stroke-tertiary) p-2 font-mono text-[11px] leading-relaxed',
+    children: lines.map((line, i) => {
+      let cls = 'text-(--ui-text-secondary)'
+      if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git')) {
+        cls = 'font-semibold text-foreground'
+      } else if (line.startsWith('@@')) {
+        cls = 'text-(--ui-accent)'
+      } else if (line.startsWith('+')) {
+        cls = 'bg-emerald-500/10 text-emerald-400'
+      } else if (line.startsWith('-')) {
+        cls = 'bg-destructive/10 text-destructive'
+      }
+      return jsx('div', { key: i, className: cn('whitespace-pre-wrap break-all px-1', cls), children: line || ' ' }, i)
+    })
   })
 }
 
@@ -122,7 +439,7 @@ function EpacChip() {
   const now = useNowTick(isRunning)
 
   let label = 'EPAC'
-  let tip = 'EPAC Live Monitor — click to open'
+  let tip = 'Open EPAC Live Monitor'
   let tone = 'muted'
 
   if (active) {
@@ -133,16 +450,16 @@ function EpacChip() {
       const perf = shortModel(live.performer || active.stages?.[stg] || '')
       const elapsed = formatElapsed(live.stage_started_at_ms, now)
       label = `EPAC · ${stg} (${perf})${elapsed ? ' ' + elapsed : ''}`
-      tip = live.last_activity || `Running ${active.run_id}`
+      tip = live.last_activity || active.title
     } else if (active.status === 'ready_for_expert') {
-      label = `EPAC · Ready (${active.run_id})`
-      tip = `Ready for Expert review: ${active.title}`
+      label = `EPAC · Ready: ${active.title.slice(0, 26)}`
+      tip = `Ready for sign-off — click to review & ship`
     } else if (active.status === 'awaiting_human') {
-      label = `EPAC · Needs You (${active.run_id})`
-      tip = active.human_wait?.prompt || 'Waiting for human seat'
+      label = `EPAC · Needs you`
+      tip = active.human_wait?.prompt || active.title
     } else {
-      label = `EPAC · ${active.status}`
-      tip = `${active.run_id}: ${active.title}`
+      label = `EPAC · ${humanStatusLabel(active.status)}`
+      tip = active.title
     }
   }
 
@@ -171,10 +488,12 @@ function EpacChip() {
   })
 }
 
+/** Live auto-updating EPAC summary card embedded RIGHT INSIDE the chat session via `::epac{id="..."}`. */
 function InlineEpacDirective({ attrs }) {
   const runId = (attrs?.id || attrs?.run || 'latest').trim()
   const qc = useQueryClient()
   const { data: runs = [] } = useEpacRuns()
+  const [steerText, setSteerText] = useState('')
   const [busyAction, setBusyAction] = useState(false)
 
   const run = runId === 'latest' ? runs[0] : runs.find(r => r.run_id === runId) || runs[0]
@@ -184,21 +503,23 @@ function InlineEpacDirective({ attrs }) {
   if (!run) {
     return jsx('div', {
       className: 'my-2 rounded-lg border border-(--ui-stroke-tertiary) p-3 text-xs text-(--ui-text-tertiary)',
-      children: `EPAC run ${runId} loading…`
+      children: 'Loading live EPAC run…'
     })
   }
 
   const live = run.live || {}
-  const activeStage = activeStageForPhase(run.phase)
+  const headline = humanHeadline(run)
   const elapsed = isRunning ? formatElapsed(live.stage_started_at_ms, now) : ''
-  const activityTail = Array.isArray(live.activity_tail) ? live.activity_tail.slice(-5).reverse() : []
+  const activityTail = Array.isArray(live.activity_tail) ? live.activity_tail.slice(-4).reverse() : []
+  const recentLog = Array.isArray(run.refinement_log) ? run.refinement_log.slice(-4) : []
 
-  async function doAction(action) {
+  async function doAction(action, extra = {}) {
     if (busyAction) return
     setBusyAction(true)
     haptic('tap')
     try {
-      await host.request('plugin.epac.action', { run_id: run.run_id, action })
+      await host.request('plugin.epac.action', { run_id: run.run_id, action, ...extra })
+      if (action === 'steer') setSteerText('')
       await qc.invalidateQueries({ queryKey: RUNS_QUERY_KEY })
     } catch (err) {
       host.notify({ kind: 'error', message: `EPAC ${action} failed: ${err?.message || err}` })
@@ -208,86 +529,107 @@ function InlineEpacDirective({ attrs }) {
   }
 
   return jsxs('div', {
-    className: 'my-2 flex flex-col gap-2 rounded-lg border border-(--ui-stroke-tertiary) p-3 text-xs text-foreground',
+    className: 'my-2 flex flex-col gap-2.5 rounded-lg border border-(--ui-stroke-tertiary) p-3.5 text-xs text-foreground',
     children: [
       jsxs('div', {
-        className: 'flex items-center justify-between gap-2',
+        className: 'flex items-start justify-between gap-2',
         children: [
           jsxs('div', {
-            className: 'flex min-w-0 items-center gap-2',
+            className: 'min-w-0',
             children: [
-              isRunning
-                ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
-                : jsx(StatusDot, { tone: statusTone(run.status) }),
-              jsx('span', { className: 'truncate font-semibold', children: `EPAC ${run.run_id} · ${run.title}` })
+              jsxs('div', {
+                className: 'flex items-center gap-2',
+                children: [
+                  isRunning
+                    ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
+                    : jsx(StatusDot, { tone: statusTone(run.status) }),
+                  jsx('span', { className: 'truncate text-sm font-semibold', children: run.title })
+                ]
+              }),
+              jsx('div', { className: 'mt-0.5 text-[11px] text-(--ui-text-secondary)', children: headline.title })
             ]
           }),
           jsxs('div', {
             className: 'flex shrink-0 items-center gap-1.5',
             children: [
               elapsed ? jsx('span', { className: 'text-[11px] text-(--ui-accent)', children: elapsed }) : null,
-              jsx(Badge, { variant: 'outline', children: `${run.status} · ${run.phase}` })
+              jsx(Badge, { variant: 'outline', children: humanStatusLabel(run.status) })
             ]
           })
         ]
       }),
 
-      jsx('div', {
-        className: 'grid grid-cols-4 gap-1.5',
-        children: [
-          ['Expert', 'expert'],
-          ['Planner', 'planner'],
-          ['Actor', 'actor'],
-          ['Critic', 'critic']
-        ].map(([label, key]) => {
-          const on = key === activeStage && (isRunning || run.status === 'ready_for_expert' || run.status === 'awaiting_human')
-          return jsxs(
-            'div',
-            {
-              key,
-              className: cn(
-                'rounded border px-2 py-1',
-                on ? 'border-(--ui-accent) bg-(--chrome-action-hover)' : 'border-(--ui-stroke-tertiary)'
-              ),
-              children: [
-                jsx('div', { className: 'text-[10px] uppercase text-(--ui-text-tertiary)', children: label }),
-                jsx('div', { className: 'truncate font-medium', children: shortModel(run.stages?.[key]) })
-              ]
-            },
-            key
-          )
-        })
-      }),
+      jsx(StageStrip, { run, isRunning, compact: true }),
 
-      live.last_activity
+      isRunning && live.last_activity
         ? jsxs('div', {
-            className: 'rounded border border-(--ui-stroke-tertiary) px-2 py-1.5 font-mono text-[11px]',
+            className: 'rounded-md border border-(--ui-stroke-tertiary) px-2.5 py-2 font-mono text-[11px]',
             children: [
-              jsx('div', { className: 'text-(--ui-text-secondary)', children: live.last_activity }),
-              ...activityTail.slice(1, 4).map((ev, i) =>
-                jsx('div', { key: i, className: 'truncate text-[10px] text-(--ui-text-tertiary)', children: `[${ev.stage}] ${ev.text}` }, i)
+              jsx('div', { className: 'text-foreground', children: live.last_activity }),
+              ...activityTail.slice(1, 3).map((ev, i) =>
+                jsx('div', { key: i, className: 'truncate text-[10px] text-(--ui-text-tertiary)', children: `${ev.stage}: ${ev.text}` }, i)
               )
             ]
           })
         : null,
 
-      jsxs('div', {
-        className: 'flex items-center gap-1.5',
-        children: [
-          jsx(Button, {
-            size: 'sm',
-            variant: 'secondary',
-            onClick: () => host.navigate('/epac'),
-            children: 'Open Full Monitor'
-          }),
-          run.status === 'ready_for_expert'
-            ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void doAction('ship'), children: 'Ship' })
-            : null,
-          isRunning
-            ? jsx(Button, { size: 'sm', variant: 'outline', disabled: busyAction, onClick: () => void doAction('abort'), children: 'Stop' })
-            : null
-        ]
-      })
+      !isRunning && recentLog.length
+        ? jsxs('div', {
+            className: 'flex flex-col gap-1 rounded-md border border-(--ui-stroke-tertiary) px-2.5 py-2',
+            children: [
+              jsx('div', { className: 'text-[10px] font-semibold uppercase text-(--ui-text-tertiary)', children: 'What EPAC Did' }),
+              ...recentLog.map((ev, i) =>
+                jsx('div', { key: i, className: 'text-[11px] text-(--ui-text-secondary)', children: `• ${ev.summary}` }, i)
+              )
+            ]
+          })
+        : null,
+
+      run.status !== 'shipped' && run.status !== 'aborted'
+        ? jsxs('div', {
+            className: 'flex flex-wrap items-center gap-1.5',
+            children: [
+              run.status === 'ready_for_expert'
+                ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void doAction('ship'), children: 'Ship & Merge' })
+                : null,
+              jsx(Input, {
+                value: steerText,
+                onChange: e => setSteerText(e.target.value),
+                placeholder: 'Send follow-up guidance…',
+                className: 'h-7 min-w-[180px] flex-1 text-xs',
+                onKeyDown: e => {
+                  if (e.key === 'Enter' && steerText.trim()) {
+                    void doAction('steer', { text: steerText.trim() })
+                  }
+                }
+              }),
+              jsx(Button, {
+                size: 'sm',
+                variant: 'secondary',
+                disabled: busyAction || !steerText.trim(),
+                onClick: () => void doAction('steer', { text: steerText.trim() }),
+                children: 'Steer'
+              }),
+              jsx(Button, {
+                size: 'sm',
+                variant: 'outline',
+                onClick: () => host.navigate('/epac'),
+                children: 'Inspect Plan & Diff'
+              }),
+              isRunning
+                ? jsx(Button, { size: 'sm', variant: 'outline', disabled: busyAction, onClick: () => void doAction('abort'), children: 'Stop' })
+                : null
+            ]
+          })
+        : jsx('div', {
+            className: 'flex items-center gap-1.5',
+            children: jsx(Button, {
+              size: 'sm',
+              variant: 'outline',
+              onClick: () => host.navigate('/epac'),
+              children: 'View Full Run'
+            })
+          })
     ]
   })
 }
@@ -296,13 +638,18 @@ function EpacMonitorView({ wide = false }) {
   const qc = useQueryClient()
   const { data: runs = [], isLoading } = useEpacRuns()
   const [selectedId, setSelectedId] = useState('')
+  const [showFailed, setShowFailed] = useState(false)
   const [tab, setTab] = useState('live')
   const [steerText, setSteerText] = useState('')
   const [busyAction, setBusyAction] = useState(false)
 
-  const selected = runs.find(r => r.run_id === selectedId) || runs[0] || null
+  const failedCount = runs.filter(r => r.status === 'failed' || r.status === 'aborted').length
+  const visibleRuns = showFailed ? runs : runs.filter(r => r.status !== 'failed' && r.status !== 'aborted')
+  const displayRuns = visibleRuns.length ? visibleRuns : runs
+
+  const selected = displayRuns.find(r => r.run_id === selectedId) || displayRuns[0] || null
   const isRunning = Boolean(selected && (selected.status === 'running' || selected.background_running))
-  const now = useNowTick(isRunning)
+  const now = useNowTick(true)
 
   const { data: detailData } = useQuery({
     queryKey: ['plugin', 'epac', 'run', selected?.run_id || ''],
@@ -327,7 +674,7 @@ function EpacMonitorView({ wide = false }) {
       })
       if (action === 'steer') setSteerText('')
       await qc.invalidateQueries({ queryKey: RUNS_QUERY_KEY })
-      host.notify({ kind: 'info', message: `EPAC ${selected.run_id}: ${action} sent` })
+      host.notify({ kind: 'info', message: `EPAC: ${action} applied to "${selected.title}"` })
     } catch (err) {
       host.notify({ kind: 'error', message: `EPAC action failed: ${err?.message || err}` })
     } finally {
@@ -347,114 +694,122 @@ function EpacMonitorView({ wide = false }) {
       className: 'flex h-full items-center justify-center p-4',
       children: jsx(EmptyState, {
         title: 'No EPAC runs yet',
-        description: 'Ask Hermes to use EPAC on a task (or run /epac <guidance>) to watch live stage progress here.'
+        description: 'Ask Hermes to run EPAC on a task in any chat to watch Planner, Actor, and Critic iterate live.'
       })
     })
   }
 
   const live = selected.live || {}
-  const activeStage = activeStageForPhase(selected.phase)
-  const stageRows = [
-    ['Expert', 'expert'],
-    ['Planner', 'planner'],
-    ['Actor', 'actor'],
-    ['Critic', 'critic']
-  ]
+  const headline = humanHeadline(selected)
   const activityTail = Array.isArray(live.activity_tail) ? [...live.activity_tail].reverse() : []
   const refLog = Array.isArray(selected.refinement_log) ? [...selected.refinement_log].reverse() : []
   const elapsed = isRunning ? formatElapsed(live.stage_started_at_ms, now) : ''
 
   return jsxs('div', {
-    className: cn('flex h-full flex-col gap-2.5 overflow-hidden text-xs text-foreground', wide ? 'max-w-5xl p-5' : 'p-3'),
+    className: cn('flex h-full flex-col gap-3 overflow-hidden text-xs text-foreground', wide ? 'max-w-5xl p-5' : 'p-3'),
     children: [
+      // Human-labeled Runs selector (titles + status + time, no cryptic bare hashes!)
       jsxs('div', {
-        className: 'flex items-center gap-1.5 overflow-x-auto pb-1',
-        children: runs.slice(0, 8).map(r =>
-          jsxs(
-            'button',
-            {
-              key: r.run_id,
-              type: 'button',
-              onClick: () => setSelectedId(r.run_id),
-              className: cn(
-                'inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors',
-                r.run_id === selected.run_id
-                  ? 'border-(--ui-accent) bg-(--chrome-action-hover) font-medium'
-                  : 'border-(--ui-stroke-tertiary) text-(--ui-text-tertiary) hover:text-foreground'
-              ),
-              children: [
-                r.status === 'running' || r.background_running
-                  ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
-                  : jsx(StatusDot, { tone: statusTone(r.status) }),
-                jsx('span', { children: r.run_id })
-              ]
-            },
-            r.run_id
-          )
-        )
+        className: 'flex flex-col gap-1.5',
+        children: [
+          jsxs('div', {
+            className: 'flex items-center justify-between',
+            children: [
+              jsx('span', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Recent EPAC Runs' }),
+              failedCount > 0
+                ? jsx('button', {
+                    type: 'button',
+                    onClick: () => setShowFailed(v => !v),
+                    className: 'text-[11px] text-(--ui-text-tertiary) hover:text-foreground',
+                    children: showFailed ? 'Hide failed/stopped' : `Show ${failedCount} failed/stopped`
+                  })
+                : null
+            ]
+          }),
+          jsx('div', {
+            className: 'flex items-center gap-1.5 overflow-x-auto pb-1',
+            children: displayRuns.slice(0, 8).map(r =>
+              jsxs(
+                'button',
+                {
+                  key: r.run_id,
+                  type: 'button',
+                  title: `${r.title} (${r.run_id})`,
+                  onClick: () => setSelectedId(r.run_id),
+                  className: cn(
+                    'inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] transition-colors',
+                    r.run_id === selected.run_id
+                      ? 'border-(--ui-accent) bg-(--chrome-action-hover) font-medium text-foreground'
+                      : 'border-(--ui-stroke-tertiary) text-(--ui-text-tertiary) hover:text-foreground'
+                  ),
+                  children: [
+                    r.status === 'running' || r.background_running
+                      ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
+                      : jsx(StatusDot, { tone: statusTone(r.status) }),
+                    jsx('span', { className: 'max-w-[180px] truncate', children: r.title }),
+                    jsx('span', { className: 'text-[10px] text-(--ui-text-tertiary)', children: formatAgo(r.updated_at, now) })
+                  ]
+                },
+                r.run_id
+              )
+            )
+          })
+        ]
       }),
 
+      // Plain-English Status Banner explaining what is happening and what to do next
       jsxs('div', {
-        className: 'flex flex-col gap-1 border-b border-(--ui-stroke-tertiary) pb-2',
+        className: cn(
+          'rounded-lg border p-3',
+          selected.status === 'ready_for_expert' || selected.status === 'awaiting_human'
+            ? 'border-(--ui-accent) bg-(--chrome-action-hover)'
+            : 'border-(--ui-stroke-tertiary)'
+        ),
         children: [
           jsxs('div', {
             className: 'flex items-center justify-between gap-2',
             children: [
-              jsx('div', { className: 'truncate text-sm font-semibold', children: selected.title }),
-              jsx(Badge, { variant: 'outline', children: `${selected.status} · c${selected.cycle}` })
+              jsxs('div', {
+                className: 'flex items-center gap-2 min-w-0',
+                children: [
+                  isRunning
+                    ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
+                    : jsx(StatusDot, { tone: statusTone(selected.status) }),
+                  jsx('div', { className: 'truncate text-sm font-semibold', children: headline.title })
+                ]
+              }),
+              jsxs('div', {
+                className: 'flex shrink-0 items-center gap-1.5',
+                children: [
+                  elapsed ? jsx('span', { className: 'text-[11px] font-medium text-(--ui-accent)', children: elapsed }) : null,
+                  jsx(Badge, { variant: 'outline', children: `${humanStatusLabel(selected.status)} · Cycle ${selected.cycle}` })
+                ]
+              })
             ]
           }),
+          jsx('p', { className: 'mt-1 text-xs text-(--ui-text-secondary)', children: headline.detail }),
           jsxs('div', {
-            className: 'flex flex-wrap items-center gap-2 text-[11px] text-(--ui-text-tertiary)',
+            className: 'mt-2 flex flex-wrap items-center gap-3 text-[11px] text-(--ui-text-tertiary)',
             children: [
-              jsx('span', { children: `phase: ${selected.phase}` }),
-              elapsed ? jsx('span', { className: 'text-(--ui-accent)', children: `elapsed: ${elapsed}` }) : null,
-              live.tool_count ? jsx('span', { children: `tools: ${live.tool_count}` }) : null,
-              selected.worktree_branch ? jsx('span', { className: 'truncate', children: `branch: ${selected.worktree_branch}` }) : null,
-              selected.tokens?.total ? jsx('span', { children: `tokens: ${selected.tokens.total.toLocaleString()}` }) : null
+              selected.worktree_branch ? jsx('span', { children: `Branch: ${selected.worktree_branch}` }) : null,
+              selected.files_changed ? jsx('span', { children: `Changes: ${selected.files_changed} files (+${selected.lines_added} / -${selected.lines_removed})` }) : null,
+              selected.tokens?.total ? jsx('span', { children: `Tokens: ${selected.tokens.total.toLocaleString()}` }) : null,
+              jsx('span', { children: `Run #${selected.run_id}` })
             ]
           })
         ]
       }),
 
-      jsx('div', {
-        className: cn('grid gap-1.5', wide ? 'grid-cols-4' : 'grid-cols-2'),
-        children: stageRows.map(([label, key]) => {
-          const isActive = key === activeStage && (isRunning || selected.status === 'ready_for_expert' || selected.status === 'awaiting_human')
-          return jsxs(
-            'div',
-            {
-              key,
-              className: cn(
-                'rounded-md border px-2 py-1.5',
-                isActive ? 'border-(--ui-accent) bg-(--chrome-action-hover)' : 'border-(--ui-stroke-tertiary)'
-              ),
-              children: [
-                jsxs('div', {
-                  className: 'flex items-center justify-between text-[10px] uppercase tracking-wider text-(--ui-text-tertiary)',
-                  children: [
-                    jsx('span', { children: label }),
-                    isActive && isRunning ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' }) : null
-                  ]
-                }),
-                jsx('div', {
-                  className: 'truncate font-medium',
-                  title: selected.stages?.[key] || '',
-                  children: shortModel(selected.stages?.[key])
-                })
-              ]
-            },
-            key
-          )
-        })
-      }),
+      // 4-Stage Pipeline Strip
+      jsx(StageStrip, { run: selected, isRunning, compact: !wide }),
 
+      // Tabs
       jsxs('div', {
         className: 'flex items-center gap-1 border-b border-(--ui-stroke-tertiary) pb-1.5',
         children: [
-          ['live', 'Live Feed'],
-          ['diff', `Diff (${selected.files_changed || 0})`],
-          ['plan', 'Plan']
+          ['live', 'Summary & Live Feed'],
+          ['plan', 'Plan'],
+          ['diff', `Changes (${selected.files_changed || 0})`]
         ].map(([k, lbl]) =>
           jsx(
             'button',
@@ -463,7 +818,7 @@ function EpacMonitorView({ wide = false }) {
               type: 'button',
               onClick: () => setTab(k),
               className: cn(
-                'rounded px-2 py-1 text-[11px] transition-colors',
+                'rounded px-2.5 py-1 text-xs transition-colors',
                 tab === k
                   ? 'bg-(--chrome-action-hover) font-medium text-foreground'
                   : 'text-(--ui-text-tertiary) hover:text-foreground'
@@ -475,85 +830,41 @@ function EpacMonitorView({ wide = false }) {
         )
       }),
 
+      // Main scrollable body (ZERO raw JSON!)
       jsx('div', {
         className: 'flex-1 overflow-y-auto pr-1',
         children:
           tab === 'diff'
-            ? jsx('pre', {
-                className: 'whitespace-pre-wrap break-all font-mono text-[11px] text-(--ui-text-secondary)',
-                children: detailData?.diff || '(No diff captured yet — waiting for Actor pass)'
-              })
+            ? jsx(ColorDiff, { diffText: detailData?.diff })
             : tab === 'plan'
-            ? jsx('pre', {
-                className: 'whitespace-pre-wrap font-mono text-[11px] text-(--ui-text-secondary)',
-                children: detailData?.plan ? JSON.stringify(detailData.plan, null, 2) : '(Planner still drafting plan…)'
-              })
+            ? jsx(PlanCards, { plan: detailData?.plan })
             : jsxs('div', {
-                className: 'flex flex-col gap-3',
+                className: 'flex flex-col gap-3.5 pb-2',
                 children: [
-                  selected.error
-                    ? jsx('div', {
-                        className: 'rounded-md border border-destructive/50 bg-destructive/10 p-2 text-[11px] text-destructive',
-                        children: selected.error
-                      })
-                    : null,
-
-                  live.last_activity
-                    ? jsxs('div', {
-                        className: 'rounded-md border border-(--ui-stroke-tertiary) p-2',
-                        children: [
-                          jsx('div', { className: 'text-[10px] uppercase text-(--ui-text-tertiary)', children: 'Current Activity' }),
-                          jsx('div', { className: 'mt-0.5 font-mono text-[11px]', children: live.last_activity }),
-                          live.text_preview
-                            ? jsx('div', {
-                                className: 'mt-1.5 line-clamp-4 whitespace-pre-wrap text-[11px] text-(--ui-text-tertiary)',
-                                children: live.text_preview
-                              })
-                            : null
-                        ]
-                      })
-                    : null,
-
                   selected.guidance_checks?.length
                     ? jsxs('div', {
-                        className: 'flex flex-col gap-1',
+                        className: 'flex flex-col gap-1.5',
                         children: [
-                          jsx('div', { className: 'text-[10px] font-semibold uppercase text-(--ui-text-tertiary)', children: 'Guidance Check' }),
+                          jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Critic Guidance Scorecard' }),
                           ...selected.guidance_checks.map((row, idx) =>
                             jsxs(
                               'div',
                               {
                                 key: idx,
-                                className: 'flex items-start gap-1.5 text-[11px]',
+                                className: 'flex items-start gap-2 rounded-md border border-(--ui-stroke-tertiary) px-2.5 py-1.5 text-xs',
                                 children: [
                                   jsx(StatusDot, {
                                     className: 'mt-1.5 shrink-0',
                                     tone: row.status === 'pass' ? 'good' : row.status === 'fail' ? 'bad' : 'warn'
                                   }),
-                                  jsx('span', { children: `${row.criterion}${row.evidence ? ' — ' + row.evidence : ''}` })
-                                ]
-                              },
-                              idx
-                            )
-                          )
-                        ]
-                      })
-                    : null,
-
-                  activityTail.length
-                    ? jsxs('div', {
-                        className: 'flex flex-col gap-1',
-                        children: [
-                          jsx('div', { className: 'text-[10px] font-semibold uppercase text-(--ui-text-tertiary)', children: 'Live Worker Stream' }),
-                          ...activityTail.slice(0, 20).map((ev, idx) =>
-                            jsxs(
-                              'div',
-                              {
-                                key: idx,
-                                className: 'flex items-baseline gap-1.5 font-mono text-[11px] text-(--ui-text-secondary)',
-                                children: [
-                                  jsx('span', { className: 'shrink-0 text-[10px] text-(--ui-text-tertiary)', children: `[${ev.stage}]` }),
-                                  jsx('span', { className: 'truncate', children: ev.text })
+                                  jsxs('div', {
+                                    children: [
+                                      jsx('div', { className: 'font-medium text-foreground', children: row.criterion }),
+                                      row.evidence
+                                        ? jsx('div', { className: 'text-[11px] text-(--ui-text-tertiary)', children: row.evidence })
+                                        : null
+                                    ]
+                                  })
                                 ]
                               },
                               idx
@@ -564,31 +875,58 @@ function EpacMonitorView({ wide = false }) {
                     : null,
 
                   jsxs('div', {
-                    className: 'flex flex-col gap-1',
+                    className: 'flex flex-col gap-1.5',
                     children: [
-                      jsx('div', { className: 'text-[10px] font-semibold uppercase text-(--ui-text-tertiary)', children: 'Refinement Log' }),
+                      jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Refinement Timeline (What EPAC Did)' }),
                       ...refLog.slice(0, 15).map((ev, idx) =>
                         jsxs(
                           'div',
                           {
                             key: idx,
-                            className: 'text-[11px] text-(--ui-text-secondary)',
+                            className: 'flex items-baseline gap-2 text-xs text-(--ui-text-secondary)',
                             children: [
-                              jsx('span', { className: 'mr-1 text-[10px] text-(--ui-text-tertiary)', children: `[c${ev.cycle} ${ev.stage}]` }),
-                              ev.summary
+                              jsx('span', { className: 'shrink-0 rounded border border-(--ui-stroke-tertiary) px-1.5 py-0.5 text-[10px] uppercase text-(--ui-text-tertiary)', children: ev.stage }),
+                              jsx('span', { children: ev.summary })
                             ]
                           },
                           idx
                         )
                       )
                     ]
-                  })
+                  }),
+
+                  activityTail.length
+                    ? jsxs('div', {
+                        className: 'flex flex-col gap-1',
+                        children: [
+                          jsx('div', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Live Worker Tool Activity' }),
+                          jsx('div', {
+                            className: 'rounded-md border border-(--ui-stroke-tertiary) p-2 font-mono text-[11px]',
+                            children: activityTail.slice(0, 15).map((ev, idx) =>
+                              jsxs(
+                                'div',
+                                {
+                                  key: idx,
+                                  className: 'flex items-baseline gap-1.5 py-0.5 text-(--ui-text-secondary)',
+                                  children: [
+                                    jsx('span', { className: 'shrink-0 text-[10px] text-(--ui-text-tertiary)', children: `[${ev.stage}]` }),
+                                    jsx('span', { className: 'truncate', children: ev.text })
+                                  ]
+                                },
+                                idx
+                              )
+                            )
+                          })
+                        ]
+                      })
+                    : null
                 ]
               })
       }),
 
+      // Footer controls
       jsxs('div', {
-        className: 'flex flex-col gap-1.5 border-t border-(--ui-stroke-tertiary) pt-2',
+        className: 'flex flex-col gap-2 border-t border-(--ui-stroke-tertiary) pt-2.5',
         children: [
           jsxs('div', {
             className: 'flex gap-1.5',
@@ -596,8 +934,8 @@ function EpacMonitorView({ wide = false }) {
               jsx(Input, {
                 value: steerText,
                 onChange: e => setSteerText(e.target.value),
-                placeholder: 'Steer with guidance or feedback…',
-                className: 'h-7 flex-1 text-xs',
+                placeholder: 'Give follow-up guidance (runs another refinement cycle)…',
+                className: 'h-8 flex-1 text-xs',
                 onKeyDown: e => {
                   if (e.key === 'Enter' && steerText.trim()) {
                     void runAction('steer', { text: steerText.trim() })
@@ -609,21 +947,21 @@ function EpacMonitorView({ wide = false }) {
                 variant: 'secondary',
                 disabled: busyAction || !steerText.trim(),
                 onClick: () => void runAction('steer', { text: steerText.trim() }),
-                children: 'Steer'
+                children: 'Send Guidance'
               })
             ]
           }),
           jsxs('div', {
-            className: 'flex flex-wrap gap-1.5',
+            className: 'flex flex-wrap items-center gap-2',
             children: [
               selected.status === 'ready_for_expert'
-                ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void runAction('ship'), children: 'Ship' })
+                ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void runAction('ship'), children: 'Ship & Merge' })
                 : null,
               selected.status === 'awaiting_human' && selected.human_wait?.stage === 'actor'
-                ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void runAction('done'), children: 'Mark Done' })
+                ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void runAction('done'), children: 'Ready for Critic' })
                 : null,
               selected.status !== 'shipped' && selected.status !== 'aborted'
-                ? jsx(Button, { size: 'sm', variant: 'outline', disabled: busyAction, onClick: () => void runAction('abort'), children: 'Stop' })
+                ? jsx(Button, { size: 'sm', variant: 'outline', disabled: busyAction, onClick: () => void runAction('abort'), children: 'Stop Run' })
                 : null
             ]
           })
@@ -637,7 +975,6 @@ export default {
   id: ID,
   name: 'EPAC Live Monitor',
   register(ctx) {
-    // 1. Left Sidebar Nav item ("EPAC") + Full `/epac` page (always visible in sidebar!)
     ctx.register({
       id: 'route',
       area: ROUTES_AREA,
@@ -652,7 +989,6 @@ export default {
       data: { path: '/epac', label: 'EPAC', codicon: 'sync' }
     })
 
-    // 2. Inline live transcript directive: `::epac{id="<run_id>"}`
     ctx.register({
       id: 'directive',
       area: TRANSCRIPT_DIRECTIVE_AREA,
@@ -662,16 +998,14 @@ export default {
       }
     })
 
-    // 3. Dockable right pane
     ctx.register({
       id: 'pane',
       area: 'panes',
       title: 'EPAC',
-      data: { placement: 'right', width: '340px' },
+      data: { placement: 'right', width: '360px' },
       render: () => jsx(EpacMonitorView, { wide: false })
     })
 
-    // 4. Statusbar chip (when statusbar is shown)
     ctx.register({
       id: 'chip',
       area: 'statusBar.right',
@@ -679,7 +1013,6 @@ export default {
       render: () => jsx(EpacChip, {})
     })
 
-    // 5. ⌘K Command Palette entry
     ctx.register({
       id: 'open-palette',
       area: PALETTE_AREA,

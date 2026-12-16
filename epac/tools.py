@@ -278,6 +278,11 @@ def make_tool_handlers(ctx: Any, store: EPACStore | None = None, engine: EPACEng
                 "worktree_branch": state.worktree_branch,
                 "background_running": _engine.is_running_background(state.run_id),
                 "warnings": state.warnings,
+                "live_widget": f'::epac{{id="{state.run_id}"}}',
+                "display_hint": (
+                    f'Include `::epac{{id="{state.run_id}"}}` alone on its own line in your reply '
+                    "so Hermes Desktop renders the live auto-updating EPAC card right inside this chat."
+                ),
                 "card_html_path": str(card_path),
                 "brief": render_expert_brief(state),
             },
