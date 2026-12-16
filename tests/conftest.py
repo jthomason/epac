@@ -35,6 +35,8 @@ class FakePluginContext:
         self.skills: dict[str, Path] = {}
         self.context_refs: list[Any] = []
         self.prompt_sections: dict[str, str] = {}
+        self.rpc_methods: dict[str, Any] = {}
+        self.emitted: list[tuple[str, dict[str, Any]]] = []
         self.injected: list[dict[str, Any]] = []
         self.capabilities: set[str] = {"llm.provider_override", "llm.model_override"}
 
@@ -70,6 +72,13 @@ class FakePluginContext:
 
     def register_system_prompt_section(self, section_id: str, content: str, **kwargs: Any) -> None:
         self.prompt_sections[section_id] = content
+
+    def register_rpc(self, name: str, handler: Any) -> None:
+        self.rpc_methods[name] = handler
+
+    def emit(self, event: str, payload: dict[str, Any] | None = None) -> int:
+        self.emitted.append((event, dict(payload or {})))
+        return 1
 
     def inject_message(self, content: str, role: str = "user", **kwargs: Any) -> bool:
         self.injected.append({"content": content, "role": role, **kwargs})

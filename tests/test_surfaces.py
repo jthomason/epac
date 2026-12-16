@@ -42,6 +42,34 @@ def test_plugin_registration_matches_manifest():
     assert "epac" in ctx.skills and ctx.skills["epac"].is_file()
     assert len(ctx.context_refs) == 1 and ctx.context_refs[0].prefix == "epac"
     assert "epac" in ctx.prompt_sections
+    assert set(ctx.rpc_methods.keys()) == {"runs", "run", "action"}
+
+
+def test_live_tracker_and_rpc_snapshot(tmp_path: Path):
+    from epac.live import LiveTracker, read_live_state
+
+    ctx = FakePluginContext()
+    run_dir = tmp_path / "run_live"
+    tracker = LiveTracker(
+        run_dir=run_dir,
+        run_id="live01",
+        stage="planner",
+        performer="google/gemini-4-carbon",
+        phase="planning",
+        cycle=1,
+        round_num=1,
+        plugin_ctx=ctx,
+    )
+    tracker.on_tool_use("read_file", {"path": "README.md"})
+    tracker.on_tool_result("read_file", duration_ms=42)
+    tracker.on_text_delta("Planning webhook verifier...")
+    tracker.finish("Planner finished")
+
+    snap = read_live_state(run_dir)
+    assert snap["tool_count"] == 1
+    assert snap["active"] is False
+    assert any("read_file README.md" in e["text"] for e in snap["activity_tail"])
+    assert any(ev == "updated" for ev, _ in ctx.emitted)
 
 
 def test_bundled_skill_frontmatter():

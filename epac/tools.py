@@ -12,6 +12,7 @@ from .config import (
     save_project_config,
 )
 from .engine import EPACEngine
+from .live import read_live_state
 from .render import render_desktop_card_html, render_expert_brief, render_refinement_log, render_status_line
 from .store import EPACStore
 
@@ -368,6 +369,7 @@ def make_tool_handlers(ctx: Any, store: EPACStore | None = None, engine: EPACEng
             return json.dumps({"ok": False, "error": f"EPAC run '{run_id}' not found."})
 
         if view == "status":
+            live = read_live_state(_store.run_dir(state.run_id))
             return json.dumps(
                 {
                     "ok": True,
@@ -376,6 +378,7 @@ def make_tool_handlers(ctx: Any, store: EPACStore | None = None, engine: EPACEng
                     "status": state.status.value,
                     "phase": state.phase.value,
                     "background_running": _engine.is_running_background(state.run_id),
+                    "live": live,
                     "tokens": state.total_tokens(),
                 },
                 indent=2,

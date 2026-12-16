@@ -264,6 +264,10 @@ def setup_cli(subparser: argparse.ArgumentParser) -> None:
     p_log = sub.add_parser("log", help="Show full Refinement Log")
     p_log.add_argument("run_id", nargs="?", default="latest")
 
+    p_watch = sub.add_parser("watch", help="Stream live EPAC worker activity in real time")
+    p_watch.add_argument("run_id", nargs="?", default="latest")
+    p_watch.add_argument("--interval", type=float, default=1.0)
+
     p_report = sub.add_parser("report", help="Export run report (md, json, sarif, html)")
     p_report.add_argument("run_id", nargs="?", default="latest")
     p_report.add_argument("--format", choices=["md", "json", "sarif", "html"], default="md")
@@ -383,6 +387,35 @@ def handle_cli(args: argparse.Namespace, *, store: EPACStore | None = None, engi
             return 1
         print(render_refinement_log(state))
         return 0
+
+    if cmd == "watch":
+        import time as _time
+        from .live import read_live_state
+
+        seen_events = 0
+        seen_log = 0
+        print(f"Watching EPAC run '{args.run_id}' (Ctrl+C to stop)...", flush=True)
+        try:
+            while True:
+                state = _store.load_run(args.run_id)
+                if state is None:
+                    print(f"EPAC run '{args.run_id}' not found.", file=sys.stderr)
+                    return 1
+                for ev in state.refinement_log[seen_log:]:
+                    print(f"[c{ev.cycle} {ev.stage}] {ev.summary}", flush=True)
+                seen_log = len(state.refinement_log)
+                live = read_live_state(_store.run_dir(state.run_id))
+                raw_tail = live.get("activity_tail")
+                tail: list[dict[str, Any]] = raw_tail if isinstance(raw_tail, list) else []
+                for item in tail[seen_events:]:
+                    print(f"  · [{item.get('stage')}] {item.get('text')}", flush=True)
+                seen_events = len(tail)
+                if state.status.value in ("ready_for_expert", "awaiting_human", "shipped", "aborted", "failed"):
+                    print("\n" + render_expert_brief(state), flush=True)
+                    return 0
+                _time.sleep(max(0.25, float(args.interval)))
+        except KeyboardInterrupt:
+            return 0
 
     if cmd == "report":
         state = _store.load_run(args.run_id)

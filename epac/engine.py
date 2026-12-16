@@ -1105,6 +1105,19 @@ class EPACEngine:
             artifact_id=artifact_id,
         )
         state.refinement_log.append(ev)
+        from .live import emit_plugin_update
+
+        emit_plugin_update(
+            self.plugin_ctx,
+            state.run_id,
+            {
+                "status": state.status.value,
+                "phase": state.phase.value,
+                "stage": stage,
+                "event": event,
+                "summary": summary,
+            },
+        )
         if self.on_event is not None:
             try:
                 self.on_event(state, ev)
