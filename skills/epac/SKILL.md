@@ -31,7 +31,7 @@ Use this skill whenever the user wants to run an EPAC (Expert, Planner, Actor, C
    - Honor exact `provider/model` versions or Hermes aliases (`opus`, `sonnet`, `codex`, `gemini`, `deepseek`) named by the user.
    - If the user asks to configure models "for this project" or "in this repo", pass `save_project_config=True` (or `save_project_only=True` if no task was given yet) to `epac_start` so `.epac.yaml` is written cleanly at the project root.
    - If Actor and Critic resolve to the exact same model and no preference was stated, note the diversity warning briefly and offer a distinct Critic model if another provider is available.
-4. **Keep chat responsive.** Run multi-stage LLM loops with `background=True` by default unless the user explicitly asks to wait synchronously. When checking progress or rendering status on Hermes Desktop, call `epac_inspect(run_id=..., view="card")` and include the returned `::preview{file="..."}` line.
+4. **Keep chat responsive and visible.** Run multi-stage LLM loops with `background=True` by default unless the user explicitly asks to wait synchronously. On Hermes Desktop, immediately emit `::epac{id="<run_id>"}` on its own line in your reply after `epac_start` so the user gets a live auto-updating EPAC widget right in the thread (they can also open the **EPAC** page in the left sidebar or right pane).
 
 ## Procedure
 

@@ -1,10 +1,11 @@
 /**
  * EPAC Live Monitor — Native Hermes Desktop Plugin
  *
- * Provides real-time visibility into running and completed EPAC loops:
- * - Live statusbar chip showing active stage, model, and ticking elapsed timer
- * - Dedicated EPAC Monitor pane with 4-stage pipeline strip, real-time tool/text stream,
- *   Refinement Log, Guidance Scorecard, Diff tab, and inline Ship / Steer / Done / Stop controls.
+ * Surfaces:
+ * 1. Left Sidebar Nav item ("EPAC") -> full `/epac` Mission Control page
+ * 2. Inline live chat directive `::epac{id="<run_id>"}` -> auto-updating card inside chat
+ * 3. Dockable Right Pane ("EPAC") -> watch live beside any conversation
+ * 4. Statusbar Chip (`statusBar.right`) + ⌘K Command Palette entry
  *
  * Plain ESM, loaded uncompiled by Hermes Desktop.
  * Only these imports resolve: @hermes/plugin-sdk, react, react/jsx-runtime.
@@ -20,8 +21,11 @@ import {
   host,
   Input,
   PALETTE_AREA,
+  ROUTES_AREA,
+  SIDEBAR_NAV_AREA,
   StatusDot,
   Tip,
+  TRANSCRIPT_DIRECTIVE_AREA,
   useQuery,
   useQueryClient
 } from '@hermes/plugin-sdk'
@@ -93,7 +97,7 @@ function useEpacRuns() {
     queryKey: RUNS_QUERY_KEY,
     queryFn: async () => {
       try {
-        const res = await host.request('plugin.epac.runs', { limit: 12 })
+        const res = await host.request('plugin.epac.runs', { limit: 15 })
         return Array.isArray(res?.runs) ? res.runs : []
       } catch {
         return []
@@ -118,7 +122,7 @@ function EpacChip() {
   const now = useNowTick(isRunning)
 
   let label = 'EPAC'
-  let tip = 'EPAC Live Monitor — no runs yet'
+  let tip = 'EPAC Live Monitor — click to open'
   let tone = 'muted'
 
   if (active) {
@@ -135,7 +139,7 @@ function EpacChip() {
       tip = `Ready for Expert review: ${active.title}`
     } else if (active.status === 'awaiting_human') {
       label = `EPAC · Needs You (${active.run_id})`
-      tip = active.human_wait?.prompt || `Waiting for human seat`
+      tip = active.human_wait?.prompt || 'Waiting for human seat'
     } else {
       label = `EPAC · ${active.status}`
       tip = `${active.run_id}: ${active.title}`
@@ -152,10 +156,7 @@ function EpacChip() {
       ),
       onClick: () => {
         haptic('tap')
-        host.notify({
-          kind: 'info',
-          message: active ? `${active.run_id} (${active.status} / ${active.phase}): ${tip}` : 'No EPAC runs yet'
-        })
+        host.navigate('/epac')
       },
       children: jsxs('span', {
         className: 'inline-flex items-center gap-1.5',
@@ -170,11 +171,132 @@ function EpacChip() {
   })
 }
 
-function EpacMonitorPane() {
+function InlineEpacDirective({ attrs }) {
+  const runId = (attrs?.id || attrs?.run || 'latest').trim()
+  const qc = useQueryClient()
+  const { data: runs = [] } = useEpacRuns()
+  const [busyAction, setBusyAction] = useState(false)
+
+  const run = runId === 'latest' ? runs[0] : runs.find(r => r.run_id === runId) || runs[0]
+  const isRunning = Boolean(run && (run.status === 'running' || run.background_running))
+  const now = useNowTick(isRunning)
+
+  if (!run) {
+    return jsx('div', {
+      className: 'my-2 rounded-lg border border-(--ui-stroke-tertiary) p-3 text-xs text-(--ui-text-tertiary)',
+      children: `EPAC run ${runId} loading…`
+    })
+  }
+
+  const live = run.live || {}
+  const activeStage = activeStageForPhase(run.phase)
+  const elapsed = isRunning ? formatElapsed(live.stage_started_at_ms, now) : ''
+  const activityTail = Array.isArray(live.activity_tail) ? live.activity_tail.slice(-5).reverse() : []
+
+  async function doAction(action) {
+    if (busyAction) return
+    setBusyAction(true)
+    haptic('tap')
+    try {
+      await host.request('plugin.epac.action', { run_id: run.run_id, action })
+      await qc.invalidateQueries({ queryKey: RUNS_QUERY_KEY })
+    } catch (err) {
+      host.notify({ kind: 'error', message: `EPAC ${action} failed: ${err?.message || err}` })
+    } finally {
+      setBusyAction(false)
+    }
+  }
+
+  return jsxs('div', {
+    className: 'my-2 flex flex-col gap-2 rounded-lg border border-(--ui-stroke-tertiary) p-3 text-xs text-foreground',
+    children: [
+      jsxs('div', {
+        className: 'flex items-center justify-between gap-2',
+        children: [
+          jsxs('div', {
+            className: 'flex min-w-0 items-center gap-2',
+            children: [
+              isRunning
+                ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
+                : jsx(StatusDot, { tone: statusTone(run.status) }),
+              jsx('span', { className: 'truncate font-semibold', children: `EPAC ${run.run_id} · ${run.title}` })
+            ]
+          }),
+          jsxs('div', {
+            className: 'flex shrink-0 items-center gap-1.5',
+            children: [
+              elapsed ? jsx('span', { className: 'text-[11px] text-(--ui-accent)', children: elapsed }) : null,
+              jsx(Badge, { variant: 'outline', children: `${run.status} · ${run.phase}` })
+            ]
+          })
+        ]
+      }),
+
+      jsx('div', {
+        className: 'grid grid-cols-4 gap-1.5',
+        children: [
+          ['Expert', 'expert'],
+          ['Planner', 'planner'],
+          ['Actor', 'actor'],
+          ['Critic', 'critic']
+        ].map(([label, key]) => {
+          const on = key === activeStage && (isRunning || run.status === 'ready_for_expert' || run.status === 'awaiting_human')
+          return jsxs(
+            'div',
+            {
+              key,
+              className: cn(
+                'rounded border px-2 py-1',
+                on ? 'border-(--ui-accent) bg-(--chrome-action-hover)' : 'border-(--ui-stroke-tertiary)'
+              ),
+              children: [
+                jsx('div', { className: 'text-[10px] uppercase text-(--ui-text-tertiary)', children: label }),
+                jsx('div', { className: 'truncate font-medium', children: shortModel(run.stages?.[key]) })
+              ]
+            },
+            key
+          )
+        })
+      }),
+
+      live.last_activity
+        ? jsxs('div', {
+            className: 'rounded border border-(--ui-stroke-tertiary) px-2 py-1.5 font-mono text-[11px]',
+            children: [
+              jsx('div', { className: 'text-(--ui-text-secondary)', children: live.last_activity }),
+              ...activityTail.slice(1, 4).map((ev, i) =>
+                jsx('div', { key: i, className: 'truncate text-[10px] text-(--ui-text-tertiary)', children: `[${ev.stage}] ${ev.text}` }, i)
+              )
+            ]
+          })
+        : null,
+
+      jsxs('div', {
+        className: 'flex items-center gap-1.5',
+        children: [
+          jsx(Button, {
+            size: 'sm',
+            variant: 'secondary',
+            onClick: () => host.navigate('/epac'),
+            children: 'Open Full Monitor'
+          }),
+          run.status === 'ready_for_expert'
+            ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void doAction('ship'), children: 'Ship' })
+            : null,
+          isRunning
+            ? jsx(Button, { size: 'sm', variant: 'outline', disabled: busyAction, onClick: () => void doAction('abort'), children: 'Stop' })
+            : null
+        ]
+      })
+    ]
+  })
+}
+
+function EpacMonitorView({ wide = false }) {
   const qc = useQueryClient()
   const { data: runs = [], isLoading } = useEpacRuns()
   const [selectedId, setSelectedId] = useState('')
-  const [tab, setTab] = useState('live') // live | diff | plan
+  const [tab, setTab] = useState('live')
   const [steerText, setSteerText] = useState('')
   const [busyAction, setBusyAction] = useState(false)
 
@@ -243,12 +365,11 @@ function EpacMonitorPane() {
   const elapsed = isRunning ? formatElapsed(live.stage_started_at_ms, now) : ''
 
   return jsxs('div', {
-    className: 'flex h-full flex-col gap-2.5 overflow-hidden p-3 text-xs text-foreground',
+    className: cn('flex h-full flex-col gap-2.5 overflow-hidden text-xs text-foreground', wide ? 'max-w-5xl p-5' : 'p-3'),
     children: [
-      // Run selector bar
       jsxs('div', {
         className: 'flex items-center gap-1.5 overflow-x-auto pb-1',
-        children: runs.slice(0, 6).map(r =>
+        children: runs.slice(0, 8).map(r =>
           jsxs(
             'button',
             {
@@ -273,7 +394,6 @@ function EpacMonitorPane() {
         )
       }),
 
-      // Header
       jsxs('div', {
         className: 'flex flex-col gap-1 border-b border-(--ui-stroke-tertiary) pb-2',
         children: [
@@ -297,9 +417,8 @@ function EpacMonitorPane() {
         ]
       }),
 
-      // 4-Stage Pipeline Strip
       jsx('div', {
-        className: 'grid grid-cols-2 gap-1.5',
+        className: cn('grid gap-1.5', wide ? 'grid-cols-4' : 'grid-cols-2'),
         children: stageRows.map(([label, key]) => {
           const isActive = key === activeStage && (isRunning || selected.status === 'ready_for_expert' || selected.status === 'awaiting_human')
           return jsxs(
@@ -330,7 +449,6 @@ function EpacMonitorPane() {
         })
       }),
 
-      // Tabs
       jsxs('div', {
         className: 'flex items-center gap-1 border-b border-(--ui-stroke-tertiary) pb-1.5',
         children: [
@@ -357,7 +475,6 @@ function EpacMonitorPane() {
         )
       }),
 
-      // Main scrollable body
       jsx('div', {
         className: 'flex-1 overflow-y-auto pr-1',
         children:
@@ -381,7 +498,6 @@ function EpacMonitorPane() {
                       })
                     : null,
 
-                  // Current live heartbeat banner
                   live.last_activity
                     ? jsxs('div', {
                         className: 'rounded-md border border-(--ui-stroke-tertiary) p-2',
@@ -398,7 +514,6 @@ function EpacMonitorPane() {
                       })
                     : null,
 
-                  // Guidance Checks
                   selected.guidance_checks?.length
                     ? jsxs('div', {
                         className: 'flex flex-col gap-1',
@@ -425,13 +540,12 @@ function EpacMonitorPane() {
                       })
                     : null,
 
-                  // Live tool/event stream
                   activityTail.length
                     ? jsxs('div', {
                         className: 'flex flex-col gap-1',
                         children: [
                           jsx('div', { className: 'text-[10px] font-semibold uppercase text-(--ui-text-tertiary)', children: 'Live Worker Stream' }),
-                          ...activityTail.slice(0, 15).map((ev, idx) =>
+                          ...activityTail.slice(0, 20).map((ev, idx) =>
                             jsxs(
                               'div',
                               {
@@ -449,12 +563,11 @@ function EpacMonitorPane() {
                       })
                     : null,
 
-                  // Refinement Log
                   jsxs('div', {
                     className: 'flex flex-col gap-1',
                     children: [
                       jsx('div', { className: 'text-[10px] font-semibold uppercase text-(--ui-text-tertiary)', children: 'Refinement Log' }),
-                      ...refLog.slice(0, 12).map((ev, idx) =>
+                      ...refLog.slice(0, 15).map((ev, idx) =>
                         jsxs(
                           'div',
                           {
@@ -474,7 +587,6 @@ function EpacMonitorPane() {
               })
       }),
 
-      // Footer controls (Steer + Ship/Done/Stop)
       jsxs('div', {
         className: 'flex flex-col gap-1.5 border-t border-(--ui-stroke-tertiary) pt-2',
         children: [
@@ -505,29 +617,13 @@ function EpacMonitorPane() {
             className: 'flex flex-wrap gap-1.5',
             children: [
               selected.status === 'ready_for_expert'
-                ? jsx(Button, {
-                    size: 'sm',
-                    disabled: busyAction,
-                    onClick: () => void runAction('ship'),
-                    children: 'Ship'
-                  })
+                ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void runAction('ship'), children: 'Ship' })
                 : null,
               selected.status === 'awaiting_human' && selected.human_wait?.stage === 'actor'
-                ? jsx(Button, {
-                    size: 'sm',
-                    disabled: busyAction,
-                    onClick: () => void runAction('done'),
-                    children: 'Mark Done'
-                  })
+                ? jsx(Button, { size: 'sm', disabled: busyAction, onClick: () => void runAction('done'), children: 'Mark Done' })
                 : null,
               selected.status !== 'shipped' && selected.status !== 'aborted'
-                ? jsx(Button, {
-                    size: 'sm',
-                    variant: 'outline',
-                    disabled: busyAction,
-                    onClick: () => void runAction('abort'),
-                    children: 'Stop'
-                  })
+                ? jsx(Button, { size: 'sm', variant: 'outline', disabled: busyAction, onClick: () => void runAction('abort'), children: 'Stop' })
                 : null
             ]
           })
@@ -541,14 +637,41 @@ export default {
   id: ID,
   name: 'EPAC Live Monitor',
   register(ctx) {
+    // 1. Left Sidebar Nav item ("EPAC") + Full `/epac` page (always visible in sidebar!)
+    ctx.register({
+      id: 'route',
+      area: ROUTES_AREA,
+      data: { path: '/epac' },
+      render: () => jsx(EpacMonitorView, { wide: true })
+    })
+
+    ctx.register({
+      id: 'sidebar-nav',
+      area: SIDEBAR_NAV_AREA,
+      order: 60,
+      data: { path: '/epac', label: 'EPAC', codicon: 'sync' }
+    })
+
+    // 2. Inline live transcript directive: `::epac{id="<run_id>"}`
+    ctx.register({
+      id: 'directive',
+      area: TRANSCRIPT_DIRECTIVE_AREA,
+      data: {
+        name: 'epac',
+        render: ({ attrs }) => jsx(InlineEpacDirective, { attrs })
+      }
+    })
+
+    // 3. Dockable right pane
     ctx.register({
       id: 'pane',
       area: 'panes',
       title: 'EPAC',
       data: { placement: 'right', width: '340px' },
-      render: () => jsx(EpacMonitorPane, {})
+      render: () => jsx(EpacMonitorView, { wide: false })
     })
 
+    // 4. Statusbar chip (when statusbar is shown)
     ctx.register({
       id: 'chip',
       area: 'statusBar.right',
@@ -556,21 +679,13 @@ export default {
       render: () => jsx(EpacChip, {})
     })
 
+    // 5. ⌘K Command Palette entry
     ctx.register({
       id: 'open-palette',
       area: PALETTE_AREA,
       data: {
-        label: 'EPAC: Show Live Status',
-        run: async () => {
-          const res = await host.request('plugin.epac.runs', { limit: 1 })
-          const r = res?.runs?.[0]
-          host.notify({
-            kind: 'info',
-            message: r
-              ? `EPAC ${r.run_id} [${r.status}/${r.phase}] — ${r.live?.last_activity || r.title}`
-              : 'No EPAC runs yet'
-          })
-        }
+        label: 'EPAC: Open Live Monitor',
+        run: () => host.navigate('/epac')
       }
     })
   }
