@@ -8,7 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [1.0.0] — 2026-12-15
 
 ### Changed (Hermes Agent Native Plugin Architecture)
-- Replaced the legacy LangGraph + LiteLLM SDK (preserved under git tag `v0.1.4-langgraph`) with a native Hermes Agent Manifest v2 plugin (`plugin.yaml` + `register(ctx)`).
+- Replaced the legacy LangGraph + LiteLLM SDK (preserved under git tag `archive/v0.1.4-langgraph`) with a native Hermes Agent Manifest v2 plugin (`plugin.yaml` + `register(ctx)`).
 - Every stage (`expert`, `planner`, `actor`, `critic`) is independently configurable as `human` or any LLM/runner (`agent`, `fast`, `cli`), with live mid-run `/epac swap`.
 - Added Critic refinement at every stage (`Planner <-> Critic`, `Actor <-> Critic`, and automatic `REPLAN` back to Planner on structural flaws or repeated `MUST_FIX` stalls).
 - Replaced 9-question spec forms with verbatim Expert guidance pinned as the North Star across every stage, natural-language steering, and zero-JSON human seats.

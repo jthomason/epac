@@ -10,6 +10,8 @@
 
 > **Want the full deep dive?** This repository includes two complete companion books updated for the Hermes Agent v1.0 architecture. Read [The EPAC Guide (`docs/ebook.md`)](docs/ebook.md) for the ten-chapter practitioner handbook, or [The EPAC Pattern Specification (`docs/pattern.md`)](docs/pattern.md) for the formal architecture spec, artifact contracts, and governance mappings.
 
+> **Coming from EPAC v0.1.x?** Version 1.0 is a ground-up rebuild of EPAC as a native [Hermes Agent](https://hermes-agent.nousresearch.com/docs) plugin. Earlier v0.1 releases were a standalone LangGraph and LiteLLM Python SDK with rigid YAML spec forms and fixed AI-only roles. Rebuilding natively on Hermes replaces that scaffolding with conversational guidance, configurable human-or-LLM seats at every stage, Critic refinement on both plans and outputs, real isolated git worktrees and doc redlines, mechanical `pre_tool_call` guardrails, and live BPMN/trace observability in Hermes Desktop. The original standalone SDK remains preserved at tag [`archive/v0.1.4-langgraph`](https://github.com/jthomason/epac/tree/archive/v0.1.4-langgraph).
+
 ---
 
 ## What Is EPAC?
