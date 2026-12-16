@@ -443,7 +443,8 @@ function EpacBpmnDiagram({ diagram, selectedNode, onSelectNode }) {
       }),
       jsxs('svg', {
         viewBox: '0 0 880 184',
-        className: 'h-auto w-full select-none',
+        preserveAspectRatio: 'xMidYMid meet',
+        className: 'mx-auto h-[132px] w-full select-none',
         children: [
           jsxs('defs', {
             children: [
@@ -1005,9 +1006,9 @@ function TraceExplorer({ trace, nodeFilter, onClearFilter, onOpenFile, wide }) {
   return jsxs('div', {
     className: cn('flex h-full gap-3 overflow-hidden', wide ? 'flex-row' : 'flex-col'),
     children: [
-      // Left: Chronological Execution Trace Waterfall
+      // Left: Compact Chronological Execution Trace Rail (gives ~70-75% width to the Step Inspector!)
       jsxs('div', {
-        className: cn('flex flex-col gap-1.5 overflow-y-auto pr-1', wide ? 'w-[43%] shrink-0 border-r border-(--ui-stroke-tertiary) pr-3' : 'max-h-[220px] shrink-0'),
+        className: cn('flex flex-col gap-1.5 overflow-y-auto pr-1', wide ? 'w-[255px] shrink-0 border-r border-(--ui-stroke-tertiary) pr-2.5' : 'max-h-[190px] shrink-0'),
         children: [
           jsxs('div', {
             className: 'flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
@@ -1789,6 +1790,8 @@ function EpacMonitorView({ wide = false }) {
   const tab = useValue($focusedTab)
   const setTab = next => $focusedTab.set(next)
   const [showFailed, setShowFailed] = useState(false)
+  const [showRunsSidebar, setShowRunsSidebar] = useState(true)
+  const [showDiagram, setShowDiagram] = useState(true)
   const [runFilter, setRunFilter] = useState('')
   const [nodeFilter, setNodeFilter] = useState('')
   const [steerText, setSteerText] = useState('')
@@ -1899,31 +1902,48 @@ function EpacMonitorView({ wide = false }) {
   const refLog = Array.isArray(selected.refinement_log) ? [...selected.refinement_log].reverse() : []
   const elapsed = isRunning ? formatElapsed(live.stage_started_at_ms, now) : ''
 
-  const runsPanel = jsxs('div', {
-    className: cn(
-      'flex flex-col gap-2 overflow-hidden',
-      wide
-        ? 'h-full w-[280px] shrink-0 border-r border-(--ui-stroke-tertiary) pr-3'
-        : 'max-h-[168px] shrink-0 rounded-md border border-(--ui-stroke-tertiary) p-2'
-    ),
-    children: [
-      jsxs('div', {
-        className: 'flex items-center justify-between gap-2',
-        children: [
-          jsx('span', {
-            className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
-            children: `EPAC Runs (${displayRuns.length})`
-          }),
-          olderFailedCount > 0
-            ? jsx('button', {
-                type: 'button',
-                onClick: () => setShowFailed(v => !v),
-                className: 'text-[10px] text-(--ui-text-tertiary) hover:text-foreground',
-                children: showFailed ? 'Hide failed' : `+${olderFailedCount} failed`
-              })
-            : null
-        ]
-      }),
+  const runsPanel =
+    wide && !showRunsSidebar
+      ? null
+      : jsxs('div', {
+          className: cn(
+            'flex flex-col gap-1.5 overflow-hidden',
+            wide
+              ? 'h-full w-[215px] shrink-0 border-r border-(--ui-stroke-tertiary) pr-2.5'
+              : 'max-h-[148px] shrink-0 rounded-md border border-(--ui-stroke-tertiary) p-2'
+          ),
+          children: [
+            jsxs('div', {
+              className: 'flex items-center justify-between gap-1.5',
+              children: [
+                jsx('span', {
+                  className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
+                  children: `Runs (${displayRuns.length})`
+                }),
+                jsxs('div', {
+                  className: 'flex items-center gap-2',
+                  children: [
+                    olderFailedCount > 0
+                      ? jsx('button', {
+                          type: 'button',
+                          onClick: () => setShowFailed(v => !v),
+                          className: 'text-[10px] text-(--ui-text-tertiary) hover:text-foreground',
+                          children: showFailed ? 'Hide failed' : `+${olderFailedCount} failed`
+                        })
+                      : null,
+                    wide
+                      ? jsx('button', {
+                          type: 'button',
+                          title: 'Collapse runs list for more reading space',
+                          onClick: () => setShowRunsSidebar(false),
+                          className: 'text-[11px] text-(--ui-text-tertiary) hover:text-foreground',
+                          children: '«'
+                        })
+                      : null
+                  ]
+                })
+              ]
+            }),
       wide
         ? jsx(Input, {
             value: runFilter,
@@ -2006,12 +2026,12 @@ function EpacMonitorView({ wide = false }) {
   })
 
   const detailPanel = jsxs('div', {
-    className: 'flex min-w-0 flex-1 flex-col gap-3 overflow-hidden',
+    className: 'flex min-w-0 flex-1 flex-col gap-2 overflow-hidden',
     children: [
-      // Plain-English Status Banner explaining what is happening and what to do next
+      // Compact 2-line Status Header (saves vertical space for reading!)
       jsxs('div', {
         className: cn(
-          'rounded-lg border p-3',
+          'rounded-lg border px-3 py-2',
           selected.status === 'ready_for_expert' || selected.status === 'awaiting_human'
             ? 'border-(--ui-accent) bg-(--chrome-action-hover)'
             : 'border-(--ui-stroke-tertiary)'
@@ -2021,47 +2041,65 @@ function EpacMonitorView({ wide = false }) {
             className: 'flex items-center justify-between gap-2',
             children: [
               jsxs('div', {
-                className: 'flex items-center gap-2 min-w-0',
+                className: 'flex min-w-0 items-center gap-2',
                 children: [
+                  wide && !showRunsSidebar
+                    ? jsx('button', {
+                        type: 'button',
+                        onClick: () => setShowRunsSidebar(true),
+                        className: 'shrink-0 rounded border border-(--ui-stroke-tertiary) px-1.5 py-0.5 text-[10px] text-(--ui-text-secondary) hover:text-foreground',
+                        children: `» Runs (${displayRuns.length})`
+                      })
+                    : null,
                   isRunning
-                    ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
-                    : jsx(StatusDot, { tone: statusTone(selected.status) }),
-                  jsx('div', { className: 'truncate text-sm font-semibold', children: headline.title })
+                    ? jsx(GlyphSpinner, { className: 'shrink-0 text-(--ui-accent)', spinner: 'braille' })
+                    : jsx(StatusDot, { className: 'shrink-0', tone: statusTone(selected.status) }),
+                  jsx('div', { className: 'truncate text-sm font-semibold', children: selected.title }),
+                  jsx('span', { className: 'hidden truncate text-xs text-(--ui-text-secondary) md:inline', children: `· ${headline.title}` })
                 ]
               }),
               jsxs('div', {
-                className: 'flex shrink-0 items-center gap-1.5',
+                className: 'flex shrink-0 items-center gap-2',
                 children: [
+                  wide
+                    ? jsx('button', {
+                        type: 'button',
+                        onClick: () => setShowDiagram(v => !v),
+                        className: 'text-[11px] text-(--ui-text-tertiary) hover:text-foreground',
+                        children: showDiagram ? 'Hide flow' : 'Show flow'
+                      })
+                    : null,
                   elapsed ? jsx('span', { className: 'text-[11px] font-medium text-(--ui-accent)', children: elapsed }) : null,
-                  jsx(Badge, { variant: 'outline', children: `${humanStatusLabel(selected.status)} · Cycle ${selected.cycle}` })
+                  jsx(Badge, { variant: 'outline', children: `${humanStatusLabel(selected.status)} · c${selected.cycle}` })
                 ]
               })
             ]
           }),
-          jsx('p', { className: 'mt-1 text-xs text-(--ui-text-secondary)', children: headline.detail }),
           jsxs('div', {
-            className: 'mt-2 flex flex-wrap items-center gap-3 text-[11px] text-(--ui-text-tertiary)',
+            className: 'mt-1 flex flex-wrap items-center gap-3 text-[11px] text-(--ui-text-tertiary)',
             children: [
-              selected.worktree_branch ? jsx('span', { children: `Branch: ${selected.worktree_branch}` }) : null,
-              selected.files_changed ? jsx('span', { children: `Changes: ${selected.files_changed} files (+${selected.lines_added} / -${selected.lines_removed})` }) : null,
-              selected.tokens?.total ? jsx('span', { children: `Tokens: ${selected.tokens.total.toLocaleString()}` }) : null,
-              jsx('span', { children: `Run #${selected.run_id}` })
+              selected.worktree_branch ? jsx('span', { children: selected.worktree_branch }) : null,
+              selected.files_changed ? jsx('span', { children: `${selected.files_changed} files (+${selected.lines_added}/-${selected.lines_removed})` }) : null,
+              selected.tokens?.total ? jsx('span', { children: `${selected.tokens.total.toLocaleString()} tokens` }) : null,
+              jsx('span', { children: `#${selected.run_id}` })
             ]
           })
         ]
       }),
 
-      // Live BPMN / BPEL Process Diagram (wide) or compact 4-stage strip (narrow pane)
-      wide && traceData?.diagram
-        ? jsx(EpacBpmnDiagram, {
-            diagram: traceData.diagram,
-            selectedNode: nodeFilter,
-            onSelectNode: next => {
-              setNodeFilter(next)
-              if (next) setTab('trace')
-            }
-          })
-        : jsx(StageStrip, { run: selected, isRunning, compact: !wide }),
+      // Live BPMN / BPEL Process Diagram (compact 132px & collapsible) or 4-stage strip
+      wide
+        ? showDiagram && traceData?.diagram
+          ? jsx(EpacBpmnDiagram, {
+              diagram: traceData.diagram,
+              selectedNode: nodeFilter,
+              onSelectNode: next => {
+                setNodeFilter(next)
+                if (next) setTab('trace')
+              }
+            })
+          : null
+        : jsx(StageStrip, { run: selected, isRunning, compact: true }),
 
       // Tabs
       jsxs('div', {
