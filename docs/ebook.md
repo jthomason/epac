@@ -442,6 +442,8 @@ All durable run data lives under `$HERMES_HOME/plugin-data/epac/`.
 
 Running multi-model loops in the background only feels trustworthy when you can see exactly what is happening at every second. EPAC v1.0 provides complete real-time observability across Desktop, Chat, and Terminal with **zero extra LLM tokens**.
 
+![EPAC Live Monitor in Hermes Desktop](assets/epac-desktop-monitor.png)
+
 ### 1. Live Interactive BPMN / BPEL Process Flow
 
 Open the **EPAC** page from the Hermes Desktop left sidebar. Across the top of any selected run sits a live, theme-native 5-node BPMN process diagram:

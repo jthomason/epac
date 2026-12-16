@@ -6,6 +6,8 @@
 
 *Iterative multi-model and human-in-the-loop refinement for developers, writers, researchers, and builders inside Hermes Agent.*
 
+![EPAC Live Monitor in Hermes Desktop showing the interactive BPMN process diagram, Execution Trace waterfall, Plan Task Progress checklist, and Tool Call Inspector](docs/assets/epac-desktop-monitor.png)
+
 ---
 
 ## What Is EPAC?
