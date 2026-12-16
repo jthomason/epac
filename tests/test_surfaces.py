@@ -13,7 +13,6 @@ from epac.commands import handle_cli, handle_slash_command, setup_cli
 from epac.context_ref import EPACContextReferenceProvider
 from epac.engine import EPACEngine
 from epac.plugin import register
-from epac.render import render_desktop_card_html
 from epac.runners import RunnerRequest, RunnerResult
 from epac.runners.human import HumanRunner
 from epac.store import EPACStore
@@ -181,7 +180,7 @@ def test_slash_command_and_cli(git_repo: Path, tmp_path: Path, capsys):
     engine = EPACEngine(store=store, runners={"human": HumanRunner(), "agent": runner, "fast": runner, "cli": runner})
 
     out = handle_slash_command(
-        f"--sync --p opus --a codex --c gemini Add logging",
+        "--sync --p opus --a codex --c gemini Add logging",
         store=store,
         engine=engine,
         workdir=str(git_repo),

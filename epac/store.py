@@ -168,7 +168,7 @@ class EPACStore:
         with self._connect() as conn:
             rows = conn.execute(sql, params).fetchall()
         keys = ["run_id", "title", "track", "status", "phase", "source_workdir", "created_at", "updated_at"]
-        return [dict(zip(keys, r)) for r in rows]
+        return [dict(zip(keys, r, strict=True)) for r in rows]
 
     def save_artifact(
         self,

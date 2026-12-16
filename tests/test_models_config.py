@@ -7,8 +7,6 @@ from pathlib import Path
 import pytest
 
 from epac.config import (
-    EPACSettings,
-    StageConfig,
     load_project_config,
     parse_stage_spec,
     resolve_settings,

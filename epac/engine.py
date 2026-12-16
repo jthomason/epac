@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .config import EPACSettings, resolve_settings
 from .models import (
@@ -13,7 +14,6 @@ from .models import (
     CritiqueArtifact,
     GuidanceVersion,
     HumanWait,
-    PlanArtifact,
     RefinementEvent,
     RunPhase,
     RunState,

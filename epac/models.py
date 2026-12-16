@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
 
 def utcnow_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
-class RunPhase(str, Enum):
+class RunPhase(StrEnum):
     INIT = "init"
     PLANNING = "planning"
     PLAN_CRITIQUE = "plan_critique"
@@ -28,7 +28,7 @@ class RunPhase(str, Enum):
     FAILED = "failed"
 
 
-class RunStatus(str, Enum):
+class RunStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
     AWAITING_HUMAN = "awaiting_human"
@@ -38,14 +38,14 @@ class RunStatus(str, Enum):
     FAILED = "failed"
 
 
-class CriticVerdict(str, Enum):
+class CriticVerdict(StrEnum):
     SATISFIED = "satisfied"
     REFINE = "refine"
     REPLAN = "replan"
     ASK_EXPERT = "ask_expert"
 
 
-class FindingSeverity(str, Enum):
+class FindingSeverity(StrEnum):
     MUST_FIX = "must_fix"
     SUGGESTION = "suggestion"
 
@@ -150,7 +150,7 @@ class CritiqueFinding(BaseModel):
     source: str = "critic"   # critic | bandit | semgrep | sarif
 
     @model_validator(mode="after")
-    def _ensure_fingerprint(self) -> "CritiqueFinding":
+    def _ensure_fingerprint(self) -> CritiqueFinding:
         if not self.fingerprint:
             loc = self.location.strip().lower()
             msg_key = " ".join(self.message.lower().split())[:80]
@@ -188,7 +188,7 @@ class CritiqueArtifact(BaseModel):
         return [f for f in self.findings if f.severity == FindingSeverity.SUGGESTION]
 
     @model_validator(mode="after")
-    def _enforce_verdict_invariant(self) -> "CritiqueArtifact":
+    def _enforce_verdict_invariant(self) -> CritiqueArtifact:
         # Critic can never mark SATISFIED when unaddressed MUST_FIX findings exist.
         if self.verdict == CriticVerdict.SATISFIED and self.must_fix:
             self.verdict = CriticVerdict.REFINE

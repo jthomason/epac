@@ -13,7 +13,12 @@ from .config import (
 )
 from .engine import EPACEngine
 from .live import read_live_state
-from .render import render_desktop_card_html, render_expert_brief, render_refinement_log, render_status_line
+from .render import (
+    render_desktop_card_html,
+    render_expert_brief,
+    render_refinement_log,
+    render_status_line,
+)
 from .store import EPACStore
 
 

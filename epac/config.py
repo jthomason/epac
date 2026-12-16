@@ -89,7 +89,7 @@ class StageConfig(BaseModel):
         return base
 
     @model_validator(mode="after")
-    def _normalize_performer(self) -> "StageConfig":
+    def _normalize_performer(self) -> StageConfig:
         raw = (self.performer or "").strip()
         if not raw:
             raw = "human" if self.runner == "human" else "default"
@@ -167,7 +167,7 @@ class StageRoster(BaseModel):
             cfg = cfg.model_copy(update={"toolsets": list(DEFAULT_ROLE_TOOLSETS[key])})
         return cfg
 
-    def with_stage(self, stage: str, performer: str | StageConfig | dict[str, Any]) -> "StageRoster":
+    def with_stage(self, stage: str, performer: str | StageConfig | dict[str, Any]) -> StageRoster:
         key = stage.strip().lower()
         if key not in ("expert", "planner", "actor", "critic"):
             raise ValueError(f"Unknown EPAC stage: {stage!r}")

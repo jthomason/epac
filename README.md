@@ -256,10 +256,12 @@ Every command works identically as `/epac ...` inside Hermes chat (zero LLM toke
 /epac done                        # signal human Actor work is ready for Critic
 /epac <feedback text>             # give Expert v2 guidance or human Critic notes
 
-# Inspect, swap, or stop
+# Inspect, watch, retry, swap, or stop
 /epac status                      # live progress, iteration, token usage
+/epac watch                       # stream live worker tool calls in terminal
 /epac diff                        # current git diff or draft redline
 /epac log                         # full Refinement Log and audit timeline
+/epac retry                       # resume a failed run from the failed stage
 /epac swap <stage> <performer>    # switch any stage between human and any model
 /epac list                        # list active and past runs
 /epac stop                        # abort active run cleanly
@@ -267,7 +269,7 @@ Every command works identically as `/epac ...` inside Hermes chat (zero LLM toke
 
 ### Native Hermes Integrations
 
-- **Interactive Desktop Loop Card.** In Hermes Desktop, EPAC renders an inline live board showing active stage progression, model badges, the Refinement Log, and clickable **Ship**, **Steer**, **View Diff**, and **Swap Model** actions.
+- **Live Hermes Desktop Monitor (`EPAC` page + inline `::epac` card).** Hermes Desktop ships with a full native plugin view featuring a live interactive BPMN process diagram (`Expert -> Planner <-> Plan Critic -> Actor <-> Output Critic -> Expert`), a DevTools-style Execution Trace Waterfall, a Step Inspector with expandable tool calls and inputs/outputs, live Plan Task Progress, color diffs, 1-click **Play/Open**, **Retry**, **Ship**, and **Steer**, plus an auto-updating inline `::epac` card right inside your chat session.
 - **Context Reference `@epac`.** Mention `@epac:latest` or `@epac:<run_id>` in any regular Hermes conversation to inject the run's brief, diff, and Critic findings directly into context.
 - **Background Runs Across Surfaces.** Start a loop from Desktop or your terminal, walk away, and approve or steer it from Telegram, Slack, Discord, or iMessage through the Hermes gateway.
 - **Durable SQLite State.** All runs, versioned artifacts, diffs, session IDs, token counts, and audit logs live in profile-scoped Hermes plugin storage (`$HERMES_HOME/plugin-data/epac/`). Restart Hermes or resume a loop days later without losing a single pass.

@@ -6,7 +6,7 @@ import fnmatch
 import json
 import os
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -194,7 +194,7 @@ def post_tool_call_audit(
         return
     try:
         entry = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "run_id": os.environ.get("EPAC_RUN_ID", ""),
             "role": role,
             "tool": tool_name,

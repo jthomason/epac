@@ -8,10 +8,8 @@ from .render import render_expert_brief
 from .store import EPACStore
 
 try:
-    from agent.context_references import (
-        ContextCompletionItem as _HermesCompletionItem,
-        ContextReferenceProvider as _HermesProvider,
-    )
+    from agent.context_references import ContextCompletionItem as _HermesCompletionItem
+    from agent.context_references import ContextReferenceProvider as _HermesProvider
     ContextCompletionItem: Any = _HermesCompletionItem
     ContextReferenceProvider: Any = _HermesProvider
 except ImportError:  # Allows standalone unit tests outside Hermes runtime

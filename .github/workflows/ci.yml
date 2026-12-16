@@ -30,6 +30,9 @@ jobs:
       - name: Lint with ruff
         run: ruff check epac/ tests/
 
+      - name: Syntax check Desktop plugin JS
+        run: node --check desktop/plugin.js
+
       - name: Run tests
         run: pytest -v
 

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from epac.engine import EPACEngine
-from epac.models import CriticVerdict, RunPhase, RunStatus, StageProvenance, TokenUsage
+from epac.models import RunPhase, RunStatus, StageProvenance, TokenUsage
 from epac.runners import RunnerRequest, RunnerResult
 from epac.runners.human import HumanRunner
 from epac.store import EPACStore

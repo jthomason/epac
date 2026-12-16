@@ -11,7 +11,12 @@ from typing import Any
 
 from .config import resolve_settings, save_project_config
 from .engine import EPACEngine
-from .render import render_desktop_card_html, render_expert_brief, render_refinement_log, render_status_line
+from .render import (
+    render_desktop_card_html,
+    render_expert_brief,
+    render_refinement_log,
+    render_status_line,
+)
 from .store import EPACStore
 
 
@@ -390,6 +395,7 @@ def handle_cli(args: argparse.Namespace, *, store: EPACStore | None = None, engi
 
     if cmd == "watch":
         import time as _time
+
         from .live import read_live_state
 
         seen_events = 0
