@@ -6,7 +6,9 @@
 
 *Iterative multi-model and human-in-the-loop refinement for developers, writers, researchers, and builders inside Hermes Agent.*
 
-![EPAC Live Monitor in Hermes Desktop showing the interactive BPMN process diagram, Execution Trace waterfall, Plan Task Progress checklist, and Tool Call Inspector](docs/assets/epac-desktop-monitor.png)
+[![EPAC Live Monitor in Hermes Desktop — click to watch the 70-second narrated demo](docs/assets/epac-desktop-monitor.png)](https://github.com/jthomason/epac/blob/main/docs/assets/epac-demo.mp4)
+
+> **Watch the 70-second demo video** explaining how EPAC works and showing the live BPMN flow, Gantt execution waterfall, and 1-click ship in action ([play on GitHub](https://github.com/jthomason/epac/blob/main/docs/assets/epac-demo.mp4) · [direct MP4](https://raw.githubusercontent.com/jthomason/epac/main/docs/assets/epac-demo.mp4)).
 
 > **Want the full deep dive?** This repository includes two complete companion books updated for the Hermes Agent v1.0 architecture. Read [The EPAC Guide (`docs/ebook.md`)](docs/ebook.md) for the ten-chapter practitioner handbook, or [The EPAC Pattern Specification (`docs/pattern.md`)](docs/pattern.md) for the formal architecture spec, artifact contracts, and governance mappings.
 
