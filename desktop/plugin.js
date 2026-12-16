@@ -444,7 +444,8 @@ function EpacBpmnDiagram({ diagram, selectedNode, onSelectNode }) {
       jsxs('svg', {
         viewBox: '0 0 880 184',
         preserveAspectRatio: 'xMidYMid meet',
-        className: 'mx-auto h-[132px] w-full select-none',
+        className: 'mx-auto w-full select-none',
+        style: { height: 124, maxHeight: 124, display: 'block' },
         children: [
           jsxs('defs', {
             children: [
@@ -1008,7 +1009,8 @@ function TraceExplorer({ trace, nodeFilter, onClearFilter, onOpenFile, wide }) {
     children: [
       // Left: Compact Chronological Execution Trace Rail (gives ~70-75% width to the Step Inspector!)
       jsxs('div', {
-        className: cn('flex flex-col gap-1.5 overflow-y-auto pr-1', wide ? 'w-[255px] shrink-0 border-r border-(--ui-stroke-tertiary) pr-2.5' : 'max-h-[190px] shrink-0'),
+        className: cn('flex flex-col gap-1.5 overflow-y-auto pr-1', wide ? 'shrink-0 border-r border-(--ui-stroke-tertiary) pr-2.5' : 'shrink-0'),
+        style: wide ? { width: 260, minWidth: 260, maxWidth: 260, flexShrink: 0 } : { maxHeight: 190 },
         children: [
           jsxs('div', {
             className: 'flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
@@ -1108,6 +1110,7 @@ function TraceExplorer({ trace, nodeFilter, onClearFilter, onOpenFile, wide }) {
       // Right: Selected Step Inspector
       jsx('div', {
         className: 'min-w-0 flex-1 overflow-hidden',
+        style: { minWidth: 0, flex: '1 1 0%' },
         children: jsx(SpanDetailInspector, {
           span: selectedSpan,
           taskProgress: trace?.task_progress || [],
@@ -1368,7 +1371,7 @@ function EpacChip() {
           isRunning
             ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
             : jsx(StatusDot, { tone }),
-          jsx('span', { className: 'max-w-[260px] truncate', children: label })
+          jsx('span', { className: 'truncate', style: { maxWidth: 260 }, children: label })
         ]
       })
     })
@@ -1729,7 +1732,8 @@ function InlineEpacDirective({ attrs }) {
                 value: steerText,
                 onChange: e => setSteerText(e.target.value),
                 placeholder: 'Send mid-flight guidance…',
-                className: 'h-7 min-w-[180px] flex-1 text-xs',
+                className: 'h-7 flex-1 text-xs',
+                style: { minWidth: 180 },
                 onKeyDown: e => {
                   if (e.key === 'Enter' && steerText.trim()) {
                     void doAction('steer', { text: steerText.trim() })
@@ -1909,9 +1913,10 @@ function EpacMonitorView({ wide = false }) {
           className: cn(
             'flex flex-col gap-1.5 overflow-hidden',
             wide
-              ? 'h-full w-[215px] shrink-0 border-r border-(--ui-stroke-tertiary) pr-2.5'
-              : 'max-h-[148px] shrink-0 rounded-md border border-(--ui-stroke-tertiary) p-2'
+              ? 'h-full shrink-0 border-r border-(--ui-stroke-tertiary) pr-2.5'
+              : 'shrink-0 rounded-md border border-(--ui-stroke-tertiary) p-2'
           ),
+          style: wide ? { width: 215, minWidth: 215, maxWidth: 215, flexShrink: 0 } : { maxHeight: 148 },
           children: [
             jsxs('div', {
               className: 'flex items-center justify-between gap-1.5',
