@@ -1,536 +1,544 @@
-# EPAC: The Expert-Planner-Actor-Critic Framework
+# EPAC: The Expert-Planner-Actor-Critic Guide for Hermes Agent
 
-*Structure your agentic workflows to produce better outputs through iteration and human judgment*
+*Iterative multi-model and human-in-the-loop refinement for developers, writers, researchers, and builders*
 
 ---
 
 ## Table of Contents
 
-1. [The Agentic AI Problem](#chapter-1-the-agentic-ai-problem)
-2. [Introducing EPAC](#chapter-2-introducing-epac)
-3. [The Expert Role](#chapter-3-the-expert-role)
-4. [The Planner Role](#chapter-4-the-planner-role)
-5. [The Actor Role](#chapter-5-the-actor-role)
-6. [The Critic Role](#chapter-6-the-critic-role)
-7. [Orchestration and State](#chapter-7-orchestration-and-state)
-8. [Governance and Compliance](#chapter-8-governance-and-compliance)
-9. [Getting Started](#chapter-9-getting-started)
+1. [The Single-Agent Quality Ceiling](#chapter-1-the-single-agent-quality-ceiling)
+2. [The EPAC Architecture on Hermes Agent](#chapter-2-the-epac-architecture-on-hermes-agent)
+3. [The Expert Role (Guidance, Steering, and Sign-Off)](#chapter-3-the-expert-role-guidance-steering-and-sign-off)
+4. [The Planner Role (Reading Reality Before Building)](#chapter-4-the-planner-role-reading-reality-before-building)
+5. [The Actor Role (Isolated Execution on Real Workspaces)](#chapter-5-the-actor-role-isolated-execution-on-real-workspaces)
+6. [The Critic Role (Adversarial Refinement at Every Stage)](#chapter-6-the-critic-role-adversarial-refinement-at-every-stage)
+7. [Configurable Seats, Runners, and Multi-Model Lineups](#chapter-7-configurable-seats-runners-and-multi-model-lineups)
+8. [Orchestration, Durable State, and Mechanical Guardrails](#chapter-8-orchestration-durable-state-and-mechanical-guardrails)
+9. [Real-Time Observability (Live BPMN Flow and Execution Tracing)](#chapter-9-real-time-observability-live-bpmn-flow-and-execution-tracing)
+10. [Governance, Security, and Getting Started](#chapter-10-governance-security-and-getting-started)
 
 ---
 
-## Chapter 1: The Agentic AI Problem
+## Chapter 1: The Single-Agent Quality Ceiling
 
-Agentic AI is no longer a research curiosity. Large language models now drive autonomous pipelines that read codebases, call APIs, write and execute code, and propose changes to production systems. The productivity potential is real. So is the quality problem.
+AI agents can now inspect large repositories, edit files, run test suites, read dense contracts, and synthesize technical reports. Yet anyone who relies on a single autonomous agent for serious work quickly hits the same frustrating wall.
 
-### Why Agentic Outputs Disappoint
+### Why Single-Shot Agents Disappoint
 
-The standard pattern for deploying an AI agent is: write a prompt, run the agent, review the output. When the output is wrong or incomplete, you adjust the prompt and try again. This loop is implicit, unstructured, and entirely dependent on how observant the person reviewing the output happens to be that day.
+The default way people work with coding and research agents is simple. You write a prompt, let the agent run, inspect the output, notice what it missed, and write another prompt. That loop lives entirely in your head. It depends on how tired you are, how carefully you read the diff, and whether you remember every edge case you cared about ten minutes ago.
 
-The problem is not that the models are bad. The problem is that a single-shot prompt gives the model no structure to work within, no explicit success criteria to optimize for, and no second perspective to catch what it missed. The result is agentic workflows that produce outputs ranging from excellent to dangerously wrong, with no reliable way to tell which you got until someone reads the output carefully.
+The underlying models are rarely the bottleneck. The bottleneck is structural. When one agent plans, executes, and reviews its own work inside a single expanding context window, three predictable failures emerge.
 
-### The Three Quality Failures
+1. **Intent drift without a North Star.** As tool outputs and intermediate dead ends pile up in context, the model quietly drifts away from what you actually asked for. A coding agent told to "fix test coverage" may weaken assertions to make a suite pass. A contract reviewer told to "flag risky clauses" may apply an arbitrary risk threshold you never chose.
+2. **Sunk-cost self-review.** Asking the same model inside the same conversation to review its own output almost always produces polite confirmation. The model remembers why it made its shortcuts, rationalizes its assumptions, and fails to see errors of omission.
+3. **Discarded iteration.** When you catch a bug and reprompt from scratch, there is no structured record of what failed, why the first design was flawed, or whether pass 2 actually resolved the root cause without breaking something else.
 
-Most poor agentic outputs trace back to one of three structural problems.
+### Why Rigid Enterprise Pipelines Also Fail
 
-**No shared definition of success.** The agent interprets the goal in good faith but not in the way the human intended. A coding agent asked to "improve test coverage" might delete the assertions that would catch regressions. A contract review agent asked to "flag risky clauses" might apply a risk threshold the reviewer would never have chosen. Without explicit acceptance criteria, the model fills the gaps with its own judgment.
+Early attempts to solve this problem swung too far in the other direction. They replaced natural prompts with heavyweight specification forms, mandatory JSON schemas, and manual approval gates at every single boundary. In practice, builders refuse to fill out nine-field YAML forms just to ship a feature or review a document. When a workflow feels like bureaucracy, people bypass it and go straight back to single-shot prompting.
 
-**No second perspective.** The same model that produced the output is a poor reviewer of that output. It tends to rationalize its own choices rather than challenge them. Errors of omission, false assumptions, and subtle goal misalignment are invisible to the model that made them.
+### What Actually Produces Reliable Outputs
 
-**No structured iteration.** When a human reviewer finds a problem, the typical response is to re-run the agent with a modified prompt. There is no record of what changed, why the original output failed, or whether the revised output actually addressed the root issue. Quality improvements are not accumulating; they are being discarded at the end of every session.
+Four structural principles consistently multiply agentic output quality without slowing down real work.
 
-### What Actually Improves Output Quality
+1. **Pin verbatim human guidance as the North Star.** Let the domain Expert write or speak naturally, then pin those exact words at the top of every downstream stage so intent never dilutes.
+2. **Put an independent Critic at every stage.** Challenge the plan *before* code or prose is written, then challenge the real output *after* execution using a clean context window and ideally a different model family.
+3. **Ground every pass in real artifacts.** Run Actors inside isolated git worktrees or versioned document folders so Critics review real diffs, real test output, and real scanner findings rather than self-reported summaries.
+4. **Make every seat flexible and observable.** Allow either a human or any configured LLM to occupy any stage, run multi-pass loops asynchronously in the background, and expose every stage transition and tool call live.
 
-Three things reliably improve agentic output quality.
-
-First, an explicit specification written by a human domain expert before the agent runs. Not a prompt, but a structured definition of what success looks like, written in terms that can be verified.
-
-Second, independent review by a second agent on a different model, using the original specification as the benchmark, with findings fed back to the first agent for revision.
-
-Third, a human in the loop at the points where human judgment actually matters: approving the approach before work begins, and approving the output before it is acted on.
-
-EPAC is a framework that makes these three things structural rather than optional.
+EPAC for Hermes Agent builds all four principles directly into your daily Hermes environment.
 
 ---
 
-## Chapter 2: Introducing EPAC
+## Chapter 2: The EPAC Architecture on Hermes Agent
 
-EPAC stands for Expert-Planner-Actor-Critic. It is a role-based framework for structuring agentic AI pipelines so they produce better outputs: through explicit specifications, independent review, and iterative refinement with a human at the key decision points. Auditability and governance follow naturally from the same structure.
+EPAC stands for **Expert, Planner, Actor, Critic**. Version 1.0 ships as a native Hermes Agent Manifest v2 plugin (`epac`) rather than a standalone Python SDK wrapper. That means EPAC uses the model providers, OAuth logins, tool runtime, hook system, SQLite plugin storage, CLI, messaging gateways, and Hermes Desktop UI you already run.
 
-### The Core Pattern
+### The Core Loop
 
+```text
+                       ┌──────────────────────────────────────────┐
+                       │             EXPERT (Guidance)            │
+                       │  Human or LLM setting intent & sign-off  │
+                       └─────────────────────┬────────────────────┘
+                                             │ Verbatim guidance (v1, v2, ...)
+                                             ▼
+    ┌────────────────────────────────────────────────────────────────────┐
+    │                         INNER EPAC CYCLES                          │
+    │                                                                    │
+    │   ┌───────────┐    plan    ┌───────────┐                           │
+    │   │  PLANNER  │───────────►│  CRITIC   │   Plan Refinement         │
+    │   │           │◄───────────│           │   (max 2 rounds default)  │
+    │   └─────▲─────┘   refine   └─────┬─────┘                           │
+    │         │                        │ Plan cleared                    │
+    │         │                        ▼                                 │
+    │         │                  ┌───────────┐                           │
+    │         │                  │   ACTOR   │   Isolated workspace      │
+    │         │                  └─────┬─────┘                           │
+    │         │                        │ Real diff, tests, or draft      │
+    │         │                        ▼                                 │
+    │         │                  ┌───────────┐                           │
+    │         └───── REPLAN ─────┤  CRITIC   │   Output Verification     │
+    │                            │           │   (max 4 rounds default)  │
+    │         ◄───── REFINE ─────┤           │                           │
+    │             (to Actor)     └─────┬─────┘                           │
+    │                                  │                                 │
+    │                       SATISFIED (ready for Expert)                 │
+    └──────────────────────────────────┼─────────────────────────────────┘
+                                       ▼
+                     Expert Brief + Refinement Log + Live Trace
+                     (Ship & Merge / Export, or send Guidance v2)
 ```
-Expert --> Planner --> Actor <--> Critic --> Expert
-```
 
-The pipeline begins and ends with a human. In between, three AI agents perform distinct, bounded functions: planning, implementation, and review. No AI role can perform another AI role's function. No AI role can override a human decision.
+Notice the two major architectural leaps over simple Actor-Critic loops.
 
-### The Four Roles
+1. **Plan Critique precedes execution.** The Critic stress-tests the Planner's architecture against your verbatim guidance before the Actor touches a single file. Catching a concurrency flaw or missing requirement in a 40-second plan pass saves ten minutes of wasted implementation.
+2. **Output Critique can trigger `REPLAN`.** When implementation exposes a flawed assumption in the plan (or when the Actor hits the same blocking defect twice in a row), the loop routes back to the Planner to re-architect instead of letting the Actor pile brittle hacks onto a broken design.
 
-**Expert** is the human domain authority. Experts own the business objective. They write the specification that launches every pipeline run and they hold the final approval authority over both the plan and the implementation.
+### Conversational-First Design
 
-**Planner** is an AI agent that transforms the Expert's specification into a structured, ordered task plan. The Planner reasons about design, dependencies, and risk, but it never writes code.
+You never have to remember flags or read JSON to drive EPAC.
 
-**Actor** is an AI agent that implements the Planner's task plan as concrete code changes. The Actor works in an isolated sandbox and cannot deploy to production without passing through the Critic and receiving Expert approval.
+- **Talk to Hermes naturally.** Say *"Let's use EPAC on this repo to add sliding-window Redis rate limiting. Use Gemini 2.5 Pro for Planner and Actor, and Claude Opus 4.6 for Critic."* Hermes loads its bundled `epac:epac` skill, calls `epac_start`, saves project defaults if requested, and embeds an auto-updating live `::epac` card right in your chat.
+- **Zero-token controls when you want speed.** Every operational action also exists as a `/epac` slash command inside chat (consuming zero LLM tokens) and as `hermes epac` in your terminal.
+- **Zero-JSON human seats.** Whenever a human occupies Expert, Planner, Actor, or Critic, you interact exclusively in plain language, Markdown, or direct edits inside your editor.
 
-**Critic** is an AI agent that independently reviews the Actor's implementation against the original specification and a set of security and policy rules. The Critic produces a formal findings report but cannot modify the code it reviews.
+### Dual Tracks (`code` and `doc`)
 
-### The Typed Artifacts
+EPAC automatically detects whether you are working inside a git repository (`code` track) or on general documents, research, strategy, or legal drafts (`doc` track).
 
-Every stage boundary in EPAC produces a typed, schema-validated artifact. These artifacts are the foundation of the audit trail.
-
-| Artifact | Produced By | Consumed By |
-|---|---|---|
-| `EPACSpec` | Expert | Planner |
-| `EPACPlan` | Planner | Expert (Gate 1), Actor |
-| `EPACImplementation` | Actor | Critic |
-| `EPACReview` | Critic | Expert (Gate 2) |
-
-All four artifacts are Pydantic models. They are immutable once produced. Any modification creates a new versioned artifact with a new hash. This design makes tampering detectable and makes the full provenance of any deployment reconstructible from first principles.
-
-### The Approval Gates
-
-Two mandatory human checkpoints exist in every EPAC pipeline run.
-
-**Gate 1** sits between the Planner and the Actor. The Expert reviews the `EPACPlan` and either approves it (allowing the Actor to begin implementation) or rejects it (returning the Planner for revision). No code is written until a human approves the plan.
-
-**Gate 2** sits between the Critic and the final deployment. The Expert reviews the `EPACReview` findings alongside the `EPACImplementation`. Only after explicit Expert approval can the implementation advance toward production.
-
-| Gate | Position | Reviewer | Passes To |
+| Track | Workspace Isolation | Verification Signals | Shipping Action |
 |---|---|---|---|
-| Gate 1 | After Planner | Expert | Actor (on approval) or Planner (on rejection) |
-| Gate 2 | After Critic | Expert | Deployment (on approval) or Actor (on rejection) |
-
-### Why This Structure Works
-
-EPAC works because it separates the concerns that prior frameworks collapse together. The Expert provides intent without performing implementation. The Planner provides structure without performing execution. The Actor performs execution without self-review. The Critic performs review without being able to rationalize away its own findings. Each role has a single function and a single set of artifacts it is authorized to produce.
-
-This separation is the structural source of quality improvement. The Actor knows exactly what success looks like before starting, because the Expert wrote it down and the Planner decomposed it into verifiable tasks. The Critic catches what the Actor missed because it has no investment in the Actor's approach. The iterative loop between Actor and Critic means quality compounds across revisions rather than being reset on every run. The human approval gates ensure that domain judgment is applied at the moments that matter: before significant work begins, and before output is acted on.
-
-The audit trail and governance properties are real, but they are downstream consequences of doing this correctly, not the primary goal.
+| `code` | Dedicated git worktree and branch (`epac/<run_id>/<slug>`) | Real `git diff`, test commands (`pytest`, `npm test`, etc.), optional SAST (`bandit`, `semgrep`, `sarif`) | Merge branch into target or open a pull request |
+| `doc` | Versioned draft directory (`iter-1.md`, `iter-2.md`, ...) | Unified redline diffs between consecutive drafts and source cross-checks | Export final Markdown/document artifact |
 
 ---
 
-## Chapter 3: The Expert Role
+## Chapter 3: The Expert Role (Guidance, Steering, and Sign-Off)
 
-The Expert is the only human role in the EPAC pipeline, and it is the most important one. Every EPAC run begins with an Expert and ends with an Expert. The Expert is Accountable, in the RACI sense, for every activity in the pipeline.
+The Expert owns **why** the work exists and **when** it is good enough to ship. In classic workflows, you occupy the Expert seat. For autonomous overnight runs or evaluation sweeps, you can also place a frontier LLM in the Expert seat with explicit taste and acceptance principles.
 
-### Who Is an Expert?
+### Verbatim Guidance as the Immutable North Star
 
-An Expert is a person with domain authority over the business objective being pursued. In a software engineering context, that might be a product manager, a technical lead, or an engineering manager. The Expert does not need to be a developer, but they need to understand the business goal well enough to write a meaningful acceptance criterion and to evaluate whether the final implementation achieves it.
-
-The Expert role cannot be delegated to an AI. This is a design constraint, not a limitation. When an AI generates the specification that another AI implements, the accountability chain is broken. No human has exercised judgment at the point where judgment matters most: the definition of what success means.
-
-### Writing the EPACSpec
-
-The Expert's primary output is the `EPACSpec`. This Pydantic model captures everything the pipeline needs to operate correctly.
+Instead of forcing you to fill out a rigid specification wizard, EPAC captures your natural request verbatim as a versioned `GuidanceVersion`.
 
 ```python
-class EPACSpec(BaseModel):
-    created_by: str          # Expert identifier (email or user ID)
-    title: str               # Short, descriptive title
-    goal: str                # Business objective in plain language
-    acceptance_criteria: list[AcceptanceCriterion]  # GIVEN/WHEN/THEN
-    constraints: list[str]   # Technical or policy constraints
-    risk_level: RiskLevel    # LOW, MEDIUM, HIGH, or CRITICAL
+class GuidanceVersion(BaseModel):
+    version: int = 1
+    text: str                    # Your exact words, preserved verbatim
+    author: str = "expert"
+    source: str = "chat"         # chat | slash | cli | steer | llm_expert
+    attachments: list[str] = []  # Referenced specs, PDFs, screenshots, or files
+    created_at: str
 ```
 
-The acceptance criteria use a structured GIVEN/WHEN/THEN format borrowed from behavior-driven development. This format forces precision. A well-written acceptance criterion leaves no room for the Planner or Actor to substitute their own interpretation of success.
+Every Planner, Actor, and Critic prompt pins the latest `GuidanceVersion` at the top. Downstream models can decompose your guidance into tasks or check rows, yet they can never silently rewrite or narrow what you asked for.
 
-**Example:**
+### Steering Without Restarting
 
-```
-GIVEN:  a client sends 101 requests in 60 seconds
-WHEN:   using the same API key
-THEN:   the 101st request returns HTTP 429
-```
+Real work evolves while agents are running. If you notice an approach heading in the wrong direction or remember an extra requirement mid-run, you do not have to kill the loop and start over.
 
-This criterion is measurable, unambiguous, and testable. The Critic can evaluate the Actor's implementation against it directly.
+- **Mid-flight steer.** Tell Hermes *"Also exclude `/health` and `/metrics` from rate limiting"* (or run `/epac steer "..."` or type into the Hermes Desktop **Send Guidance** box). EPAC appends the note to `pending_steer`, injects it at the very next stage boundary, and records it in the trace.
+- **Post-brief cycle (`Guidance v2`).** When the Critic signs off and presents the **Expert Brief**, you can inspect the deliverable (including 1-click **Play / Open** for web apps or generated files, plus full color diffs) and either **Ship & Merge** or send follow-up guidance. Sending follow-up guidance creates `Guidance v2` and runs Cycle 2 directly on the existing worktree branch, preserving everything already built.
 
-### Expert Constraints on AI Behavior
+### Answering Critic Escalations (`ASK_EXPERT`)
 
-The Expert also sets the `risk_level`, which controls the pipeline's autonomy settings. Higher risk levels require more human checkpoints and more restrictive Actor sandboxing. The Expert can add explicit constraints to the `EPACSpec` that bind both the Planner and the Actor: no third-party dependencies, no changes to authentication logic, no modifications outside a specified directory.
+When a Critic encounters a genuine product or policy ambiguity that neither the codebase nor your initial guidance settles, it returns `verdict = ASK_EXPERT` with a single concrete `expert_question`. EPAC parks the run cleanly in `AWAITING_HUMAN` state, surfaces the exact question in chat and Desktop, and resumes the instant you answer.
 
-These constraints are not advisory. They are enforced by the Critic as mandatory policy rules. If the Actor violates a constraint, the Critic flags it as a blocking finding and Gate 2 will not pass without explicit Expert acknowledgment.
+### What Makes Great Expert Guidance
 
-### The Expert at the Gates
+You do not need formal syntax, yet three habits dramatically sharpen every EPAC run.
 
-At Gate 1, the Expert reviews the `EPACPlan`. They are looking for whether the Planner has understood the goal, whether the proposed approach is architecturally sound, and whether the plan introduces risks the `EPACSpec` did not anticipate. The Expert can approve, reject with comments, or reject and request a revised specification.
-
-At Gate 2, the Expert reviews the `EPACReview`. They examine the Critic's findings, the test evidence, and the build artifacts. Only the Expert can make the final judgment that the implementation is acceptable for deployment. This judgment is recorded in the audit trail with a timestamp and the Expert's identifier.
-
-The Expert is not a rubber stamp. The EPAC framework is designed to ensure that by the time a decision reaches Gate 2, the Expert has meaningful, well-organized information on which to base a real decision.
+1. **State concrete observable outcomes.** *"Return HTTP 429 with a Retry-After header after 100 requests per minute per API key"* gives the Critic an exact pass/fail bar.
+2. **Name non-negotiable red lines.** *"Fail open with a warning if Redis times out. Never log raw API keys. Do not touch existing routes."* becomes mandatory Critic enforcement.
+3. **Mention verification expectations when relevant.** *"Include headless browser or live canvas physics verification"* or *"Run pytest against a mocked Redis timeout"* tells both Planner and Critic what proof counts as done.
 
 ---
 
-## Chapter 4: The Planner Role
+## Chapter 4: The Planner Role (Reading Reality Before Building)
 
-The Planner is the first AI agent in the pipeline. It receives the `EPACSpec` from the Expert and produces the `EPACPlan`: a structured decomposition of the work required to meet the acceptance criteria.
+The Planner translates your verbatim guidance into a structured, verifiable blueprint grounded in your actual workspace.
 
-### What the Planner Does
+### Why the Planner Reads Real Files
 
-The Planner's job is to translate intent into structure. Given a business goal and a set of acceptance criteria, it must reason about what tasks are required, in what order they should be performed, what dependencies exist between them, what technical design decisions are implied, and what risks are worth flagging before implementation begins.
-
-The Planner operates at the design level. It produces task descriptions, API contracts, data model sketches, and testing guidance. It does not produce code. This constraint is fundamental. A Planner that writes code is not a Planner; it is an Actor with planning responsibilities, and the separation of concerns that makes EPAC auditable collapses.
-
-### The EPACPlan Structure
+A blind planner guesses file paths, invents API signatures that do not exist, and omits real dependencies. By default, EPAC's Planner runs as a full Hermes agent (`runner: agent`) with read-only access to your workspace. It inspects your directory layout, reads existing modules, checks package manifests and test conventions, and produces a grounded `PlanArtifact`.
 
 ```python
-class EPACPlan(BaseModel):
-    spec_id: str                     # Reference to the originating EPACSpec
-    tasks: list[PlanTask]            # Ordered task list with dependencies
-    design_decisions: list[str]      # Architectural and design choices
-    api_contracts: list[APIContract] # Interface definitions
-    security_guidance: list[str]     # Security considerations for the Actor
-    testing_guidance: list[str]      # Test strategy for the Actor
-    risk_flags: list[str]            # Issues requiring Expert awareness
+class PlanTask(BaseModel):
+    id: str
+    title: str
+    description: str
+    files: list[str]             # Target files tracked live during Actor execution
+    verification: str            # Exact check proving this task succeeded
+
+class PlanArtifact(BaseModel):
+    id: str
+    cycle: int
+    plan_round: int
+    guidance_version: int
+    summary: str
+    definition_of_done: list[str]
+    tasks: list[PlanTask]
+    design_decisions: list[str]
+    risks: list[str]
+    raw_markdown: str
+    provenance: StageProvenance | None
 ```
 
-Each `PlanTask` has a unique identifier, a description, a list of prerequisite task IDs, and an estimated complexity. The dependency graph is explicit: the Actor cannot begin a task until all its prerequisites are marked complete.
+### Plan Refinement (`Planner <-> Plan Critic`)
 
-### Design Decisions and Constraints
+Before the Actor ever spins up, the `PlanArtifact` passes straight to the Critic in `plan_critique` mode. The Plan Critic verifies that:
 
-The Planner records its design decisions explicitly. This matters because design decisions represent the Planner's interpretation of the Expert's intent. When the Expert reviews the `EPACPlan` at Gate 1, they can see not just what the Planner proposes to do but why. If the Planner has misunderstood the goal, the design decisions section will reveal it before any code is written.
+- Every requirement and red line in the Expert's guidance maps to concrete tasks and `definition_of_done` criteria.
+- Architectural decisions do not contain race conditions, security holes, or broken assumptions about the existing repo.
+- Every task names target files and concrete verification steps.
 
-The Planner cannot change the acceptance criteria from the `EPACSpec`. It can flag a criterion as ambiguous or technically infeasible in the `risk_flags` field, but the Expert must resolve any such flag before the plan can be approved. The acceptance criteria belong to the Expert. The Planner works within them.
+If the Plan Critic returns `REFINE` with `MUST_FIX` items (for example, pointing out that a Redis ZSET check-then-increment sequence is non-atomic under concurrency), the Planner revises the plan into `Plan r2` (up to `plan_max_rounds`, default `2`). In Hermes Desktop, you can click both `Planner · pass 1` and `Planner · pass 2` in the trace waterfall to see the exact architectural evolution.
 
-### Security and Testing Guidance
+### Mechanical Read-Only Boundaries
 
-The Planner is expected to think ahead about security and testing even though it cannot execute either. For security, the Planner identifies which parts of the implementation touch authentication, authorization, data validation, or external APIs and flags them for heightened Critic scrutiny. For testing, the Planner specifies what kinds of tests the Actor should write: unit tests for individual functions, integration tests for API boundaries, and property-based tests for critical business logic.
+The Planner's discipline is not left to prompt politeness. Inside every Planner worker, `epac/guard.py` intercepts `pre_tool_call` and blocks `write_file`, `patch`, mutating shell commands, and recursive `epac_*` calls. The Planner can inspect everything and modify nothing.
 
-This guidance is not binding in the same way that acceptance criteria are, but it is part of the formal `EPACPlan` artifact and the Expert reviews it. If the Actor ignores the Planner's testing guidance, the Critic will flag the deviation.
+### Putting a Human in the Planner Seat
 
-### What the Planner Cannot Do
-
-The Planner has a clear set of prohibitions:
-
-- It cannot write or modify source code.
-- It cannot change acceptance criteria.
-- It cannot approve its own plan.
-- It cannot access production systems.
-- It cannot communicate with the Actor directly. All communication is mediated through the typed artifacts and the pipeline orchestrator.
-
-These constraints are enforced at the framework level, not by prompt engineering. The Planner's tool set simply does not include the capabilities required to violate them.
+Pass `--p human` (or `--preset architect`, or `--plan .hermes/plans/my-plan.md`). EPAC either ingests your existing Markdown plan directly or parks cleanly so you can sketch the plan in plain prose. EPAC extracts tasks, files, and checks automatically without asking you for JSON.
 
 ---
 
-## Chapter 5: The Actor Role
+## Chapter 5: The Actor Role (Isolated Execution on Real Workspaces)
 
-The Actor is the implementation agent. It receives the approved `EPACPlan` and produces the `EPACImplementation`: a set of concrete file changes, test results, and build evidence that represents the system's response to the Expert's original specification.
+The Actor turns the Critic-approved `PlanArtifact` into real working artifacts inside a strictly isolated workspace.
 
-### What the Actor Does
+### Real Workspaces Over Synthetic Claims
 
-The Actor reads the `EPACPlan` task by task, following the dependency graph established by the Planner. For each task, it produces code changes, executes tests, and records the results. It works entirely within a sandboxed environment: isolated file system, no network access to production systems, short-lived credentials scoped to the minimum required permissions.
+Earlier agentic frameworks asked an LLM to return file diffs and test results inside a JSON payload. Models routinely hallucinated passing tests or subtle syntax mismatches.
 
-The Actor is the most powerful agent in the pipeline in the sense that it is the one that produces executable artifacts. This is precisely why its constraints are the most stringent.
+In EPAC on Hermes Agent, the Actor edits real files and runs real commands.
 
-### The EPACImplementation Structure
+- On the **`code` track**, EPAC creates an isolated git worktree (`epac/<run_id>/<slug>`). Your current branch and dirty working tree are never touched. After the Actor finishes, EPAC computes `file_deltas` and `diff_text` directly from `git diff` against `base_commit` and records the commit hash.
+- On the **`doc` track**, the Actor writes a clean Markdown artifact (`iter-N.md`) and EPAC computes real unified redlines against `iter-(N-1).md`.
 
 ```python
-class EPACImplementation(BaseModel):
-    plan_id: str                    # Reference to the approved EPACPlan
-    file_changes: list[FileChange]  # Diffs with before/after content
-    test_results: list[TestResult]  # Per-test pass/fail with output
-    build_evidence: BuildEvidence   # Build logs, coverage, artifact hashes
-    task_log: list[TaskExecution]   # Execution trace per PlanTask
+class FileDelta(BaseModel):
+    path: str
+    action: str                  # created | modified | deleted
+    diff: str
+    lines_added: int
+    lines_removed: int
+
+class VerificationCheck(BaseModel):
+    name: str
+    command: str
+    passed: bool
+    summary: str
+    output: str
+
+class ActorOutput(BaseModel):
+    id: str
+    cycle: int
+    actor_round: int
+    plan_id: str
+    summary: str
+    notes: str
+    file_deltas: list[FileDelta]
+    checks: list[VerificationCheck]
+    artifact_path: str
+    diff_text: str
+    git_commit: str
+    provenance: StageProvenance | None
 ```
 
-Every file change is recorded as a diff with the original and modified content. Every test run is recorded with its output. The build evidence includes the hash of every produced artifact. The Critic uses all of this to perform its review.
+### Persistent Session Memory Across Revisions
 
-### The Sandbox Constraint
+By default, the Actor runs with `session: persistent` across Critic revision rounds within the same cycle. When the Output Critic sends back two `MUST_FIX` items after pass 1, the Actor already remembers the codebase layout and its own implementation context, so pass 2 fixes the defects rapidly and preserves high prompt-cache hit rates.
 
-The Actor runs in an isolated sandbox. This is not a soft policy. The EPAC framework provisions the Actor's execution environment with:
+### Mechanical Containment (`epac/guard.py`)
 
-- A containerized file system containing only the target codebase.
-- Short-lived credentials (default TTL: 15 minutes) scoped to specific repositories and resources.
-- No outbound network access except to explicitly whitelisted package registries.
-- No access to production databases, secrets stores, or deployment infrastructure.
+Because the Actor can write files and run commands, it carries the strictest runtime boundaries.
 
-If the Actor needs a capability that would require breaking these constraints, it must flag the requirement in the `EPACImplementation` as an unresolved dependency. The Expert then decides whether to grant the capability, modify the `EPACSpec`, or abandon the run.
+1. **Workspace jail.** Every `write_file` and `patch` path is resolved against `EPAC_WORKSPACE`. Any attempt to escape the worktree is denied.
+2. **Protected CI files.** Modifications to `.github/workflows` or `.github/actions` are blocked before Critic review.
+3. **No remote mutation.** Shell commands attempting `git push`, destructive force checkouts, or upstream mutations are denied. Only the Expert's explicit `ship` action can promote changes out of the worktree.
+4. **No recursive loops.** All `epac_*` orchestration tools are hidden and blocked inside worker sessions.
 
-### Autonomy Levels
+### Putting a Human in the Actor Seat (`--preset pair`)
 
-The degree of autonomy the Actor exercises is controlled by the pipeline's autonomy level, set based on the `risk_level` in the `EPACSpec`.
-
-| Level | Name | Description |
-|---|---|---|
-| 1 | Autonomous | Actor operates without checkpoints. Suitable only for trivial, low-risk tasks. |
-| 2 | Monitored | Actor logs all actions in real time. Humans can observe but do not block. |
-| 3 | Gated | Actor pauses at defined decision points for human review. Default level. |
-| 4 | Dual Control | Every significant action requires approval from two humans before proceeding. |
-| 5 | Human-Only | AI assists with analysis and drafting; all actions are performed by humans. |
-
-Most enterprise deployments use Level 3 (Gated) as the default, escalating to Level 4 for high-risk operations and Level 5 for critical systems where any autonomous action is unacceptable.
-
-### What the Actor Cannot Do
-
-The Actor's prohibitions are equally explicit:
-
-- It cannot deploy to production. Deployment is a separate, post-Gate-2 action.
-- It cannot bypass the Critic. The pipeline orchestrator enforces the sequence.
-- It cannot modify the `EPACSpec` or `EPACPlan`.
-- It cannot access systems outside its sandboxed environment.
-- It cannot self-review its own implementation.
-
-The Actor knows its job is to implement, not to judge. Judgment belongs to the Critic and, ultimately, to the Expert.
+Want to write the code or prose yourself while a top frontier model acts as your relentless adversarial Critic? Start a run with `--a human --c anthropic/claude-opus-4-6`. Edit files directly in the worktree (or your working directory), then tell Hermes *"ready for Critic"* or run `/epac done`. EPAC snapshots your real diff and tests, hands them to the Critic, and returns structured findings straight to you.
 
 ---
 
-## Chapter 6: The Critic Role
+## Chapter 6: The Critic Role (Adversarial Refinement at Every Stage)
 
-The Critic is the pipeline's independent review agent. Its purpose is to improve the quality of the Actor's output through a second perspective that the Actor cannot provide for itself. It receives the `EPACImplementation` and evaluates it against the original `EPACSpec`, the approved `EPACPlan`, security standards, and organizational policy, then produces the `EPACReview`: a formal findings report in SARIF 2.1.0 format.
+The Critic is the quality engine of EPAC. Its job is not to play hall monitor or nitpick formatting. Its job is to provide an independent, high-signal second perspective that turns a good first attempt into a rock-solid deliverable before it ever reaches the Expert.
 
-When the Critic returns the Actor for revision, it is not a failure of the pipeline. It is the pipeline working correctly. A finding caught by the Critic before Gate 2 is a finding that did not reach production. The iteration is the quality mechanism.
+### Why Independence Is Structural
 
-### Why the Critic Must Be Independent
+Two design choices make the Critic genuinely independent.
 
-The Critic's independence is a structural requirement, not a preference. Two design decisions enforce this independence.
+1. **Fresh context on every pass (`session: fresh`).** The Critic never inherits the Planner's or Actor's internal conversation history. It sees only the pinned Expert guidance, the target artifact (plan or real diff/workspace), verification evidence, and any prior-round `MUST_FIX` items.
+2. **Cross-model diversity.** Pairing distinct model families (for example, Gemini planning and building while Claude Opus critiques, or Codex building while Gemini critiques) breaks correlated blind spots. Even if you only configure one provider, EPAC still enforces clean context isolation and mechanical read-only separation.
 
-First, the Critic uses a different LLM provider than the Actor. If both agents run on the same model, a systematic bias or a model-level vulnerability affects both simultaneously. Using different providers (for example, an OpenAI model for the Actor and an Anthropic model for the Critic) breaks this correlation. A failure mode that causes the Actor to miss a security issue is unlikely to cause the same failure in a model from a different architecture and training lineage.
-
-Second, the Critic cannot modify the code it reviews. It has read access to the `EPACImplementation` and nothing else. This constraint prevents a Critic that identifies a problem from quietly fixing it rather than reporting it. Every finding must surface in the `EPACReview` where the Expert can see it.
-
-### The EPACReview Structure
+### The `CritiqueArtifact` Contract
 
 ```python
-class EPACReview(BaseModel):
-    implementation_id: str          # Reference to the EPACImplementation
-    sarif_report: SARIFReport       # SARIF 2.1.0 findings
-    goal_alignment_score: float     # 0.0 to 1.0
-    criteria_results: list[CriterionResult]  # Pass/fail per acceptance criterion
-    policy_violations: list[str]    # Constraint violations from EPACSpec
-    recommendation: ReviewOutcome   # APPROVE, APPROVE_WITH_NOTES, or REJECT
+class CritiqueFinding(BaseModel):
+    id: str
+    fingerprint: str             # Normalized key for cross-round stall detection
+    severity: FindingSeverity    # MUST_FIX | SUGGESTION
+    category: str                # guidance | correctness | security | tests | plan | clarity
+    message: str
+    location: str                # file:line or document section
+    suggested_fix: str
+    source: str                  # critic | bandit | semgrep | sarif
+
+class GuidanceCheckRow(BaseModel):
+    criterion: str
+    status: Literal["pass", "fail", "unverified"]
+    evidence: str
+
+class CritiqueArtifact(BaseModel):
+    id: str
+    target: Literal["plan", "output"]
+    cycle: int
+    round_num: int
+    target_artifact_id: str
+    verdict: CriticVerdict       # SATISFIED | REFINE | REPLAN | ASK_EXPERT
+    rationale: str
+    guidance_checks: list[GuidanceCheckRow]
+    findings: list[CritiqueFinding]
+    feedback: str
+    expert_question: str
+    provenance: StageProvenance | None
 ```
 
-The SARIF 2.1.0 format means findings are machine-readable and integrate directly with standard security tooling: GitHub Advanced Security, Azure Defender for DevOps, and similar platforms.
+### The Four Verdicts and Anti-Noise Discipline
 
-### What the Critic Evaluates
+- **`SATISFIED`** Zero unaddressed `MUST_FIX` findings remain. Every core requirement in the Expert's guidance is verified by real evidence. (If a model mistakenly emits `SATISFIED` while listing a `MUST_FIX` finding, Pydantic mechanically downgrades the verdict to `REFINE`.)
+- **`REFINE`** Concrete `MUST_FIX` defects exist that the Planner (during `plan_critique`) or Actor (during `output_critique`) should fix immediately.
+- **`REPLAN`** During `output_critique`, the Critic discovered that the underlying plan itself is broken or insufficient. The engine routes back to the Planner with the Critic's diagnosis so a new plan can be forged rather than wasting more Actor passes.
+- **`ASK_EXPERT`** Genuine ambiguity requires an Expert decision before further iteration makes sense.
 
-The Critic evaluates the implementation across five dimensions.
+To prevent endless review loops, the Critic operates under two strict rules. First, non-blocking `SUGGESTION` notes never block sign-off (they are passed along quietly in the Expert Brief). Second, on pass 2 and beyond, the Critic verifies that prior `MUST_FIX` items were genuinely fixed and checks for regressions without moving the goalposts with newly invented style nits.
 
-**Security (OWASP Agentic Top 10).** The Critic checks for prompt injection vulnerabilities, insecure tool use, privilege escalation paths, data exfiltration risks, and other issues specific to agentic systems. It also runs static analysis tools (Bandit, Semgrep) and records their output as part of the SARIF report.
+### Automated Security Scanners and SARIF 2.1.0
 
-**Correctness.** The Critic verifies that the test results in the `EPACImplementation` cover the acceptance criteria from the `EPACSpec`. If the Actor wrote tests that pass but do not actually validate the specified behavior, the Critic flags this as a blocking finding.
-
-**Goal alignment.** The Critic evaluates whether the implementation achieves the business goal stated in the `EPACSpec`. It assigns a numeric score (0.0 to 1.0) that reflects its confidence in this assessment. A score below the configured threshold triggers a REJECT recommendation regardless of whether any individual findings are blocking.
-
-**Policy compliance.** The Critic checks every constraint listed in the `EPACSpec`. If the Actor modified a file it was not authorized to touch, introduced a prohibited dependency, or accessed a disallowed resource, the Critic records the violation.
-
-**Prompt injection detection.** Agentic systems that process external data are vulnerable to adversarial inputs that attempt to redirect the agent's behavior. The Critic specifically examines data paths where external content enters the system and evaluates whether the Actor's implementation handles such inputs safely.
-
-### Review Outcomes
-
-The Critic produces one of three recommendations: APPROVE, APPROVE_WITH_NOTES, or REJECT.
-
-APPROVE means no blocking findings were identified. The `EPACReview` passes to the Expert at Gate 2 as a clean report.
-
-APPROVE_WITH_NOTES means the Critic identified issues worth flagging but none that, in its judgment, prevent approval. The Expert sees the notes and decides whether to approve, require remediation, or reject.
-
-REJECT means the Critic identified one or more blocking findings. The `EPACReview` returns to the Actor for remediation. The Actor must address the specific findings and produce a new `EPACImplementation`. The Critic then reviews again. This loop continues until the Critic passes the implementation or the maximum iteration count is reached and the run is escalated to the Expert.
-
-The Critic's recommendation is advisory. Only the Expert can make the final approval decision at Gate 2. A thorough Critic that writes specific, actionable feedback produces better final outputs than one that simply blocks with vague findings. The goal of the REJECT path is a better implementation, not a blocked one.
+On `code` track runs, you can configure `scanners: [bandit, semgrep, sarif]` in `.epac.yaml` or global settings. `epac/scanners.py` runs those tools directly on changed workspace files, translates their results into typed `CritiqueFinding` entries attributed to the scanner source, and lets the Critic incorporate them into its verdict. Every `CritiqueArtifact` can also export a standards-compliant **SARIF 2.1.0** document via `to_sarif_dict()`.
 
 ---
 
-## Chapter 7: Orchestration and State
+## Chapter 7: Configurable Seats, Runners, and Multi-Model Lineups
 
-The four EPAC roles do not coordinate themselves. A pipeline orchestrator manages the sequence, enforces the constraints, maintains the shared state, and records the immutable audit trail that governance requires.
+One of EPAC's defining upgrades in Hermes Agent is that **no seat is hardcoded to human or AI**. Every stage accepts `human`, any Hermes alias, or any exact `vendor/model` identifier.
 
-### The Pipeline Orchestrator
+### Built-In Presets
 
-EPAC ships with a LangGraph-based orchestrator that implements the state machine underlying the pipeline. The orchestrator is responsible for:
+| Preset | Expert | Planner | Actor | Critic | When to Use |
+|---|---|---|---|---|---|
+| `classic` (default) | `human` | LLM | LLM | LLM (diverse) | Daily software and document work where you steer and models grind in the background. |
+| `pair` | `human` | `human` (or light) | `human` | LLM | You write the code or prose yourself and summon an adversarial AI Critic on demand. |
+| `architect` | `human` | `human` | LLM | LLM | You author the Markdown plan and delegate implementation and review to models. |
+| `reviewer` | `human` | LLM | LLM | `human` | Models plan and build while you occupy the Critic seat in plain English. |
+| `autonomous` | LLM | LLM | LLM | LLM | Unattended sweeps, benchmarks, or overnight exploration with an LLM holding your principles. |
 
-- Routing artifacts to the correct agent at each stage.
-- Blocking transitions that would violate the pipeline sequence (for example, preventing the Actor from starting before Gate 1 is approved).
-- Triggering human approval prompts at Gate 1 and Gate 2.
-- Recording every state transition with a timestamp, a stage identifier, and the hash of the artifact produced.
-- Handling failures: if an agent fails to produce a valid artifact within the configured timeout, the orchestrator records the failure and notifies the Expert.
+### Three Runner Backends
 
-### State Management
+Each LLM stage supports three execution backends configured via `runner`.
 
-The pipeline maintains a `PipelineRun` object that tracks the complete state of a run from `EPACSpec` through final disposition.
+1. **`agent` (default).** Spawns an isolated Hermes worker (`hermes chat --oneshot --format stream-json`) with tool access scoped by role and guarded by `pre_tool_call`. Best for real codebases, shell checks, and multi-file research.
+2. **`fast`.** Calls Hermes's host-owned single-shot LLM router (`ctx.llm`) with zero subprocess startup overhead. Provider and model overrides respect Hermes's fail-closed plugin capability grants (`llm.provider_override`, `llm.model_override`). Best for quick copy reviews or lightweight plan critiques.
+3. **`cli`.** Delegates a stage to an external local CLI harness (`codex`, `claude-code`, `opencode`) inside the exact same worktree and Critic loop.
 
-```python
-class PipelineRun(BaseModel):
-    run_id: str
-    spec: EPACSpec
-    plan: EPACPlan | None
-    implementation: EPACImplementation | None
-    review: EPACReview | None
-    gate_1_decision: GateDecision | None
-    gate_2_decision: GateDecision | None
-    status: RunStatus
-    audit_trail: list[AuditEvent]
+### Three-Layer Configuration Precedence
+
+Settings resolve predictably from most specific to most general.
+
+1. **Per-run conversation or `/epac` flags** (highest precedence).
+2. **Per-project `.epac.yaml`** at your repository root (saved automatically when you tell Hermes *"in this project, use Gemini 2.5 Pro for Planner and Actor, and Claude Opus 4.6 for Critic"*).
+3. **Global plugin defaults** under `plugins.entries.epac.settings` in `~/.hermes/config.yaml` or the Hermes Desktop **Plugins -> EPAC** settings form.
+
+```yaml
+# Example .epac.yaml
+track: auto
+worktree: true
+plan_max_rounds: 2
+actor_max_rounds: 4
+replan_max_rounds: 2
+scanners: [bandit]
+stages:
+  expert:
+    performer: human
+  planner:
+    performer: google/gemini-2.5-pro
+    runner: agent
+    reasoning: high
+  actor:
+    performer: google/gemini-2.5-pro
+    runner: agent
+    session: persistent
+    reasoning: high
+  critic:
+    performer: anthropic/claude-opus-4-6
+    runner: agent
+    session: fresh
+    reasoning: high
 ```
 
-The `audit_trail` field is append-only. Every state transition, every agent output, every human decision is recorded as an `AuditEvent` with a cryptographic hash linking it to the previous event. This forms a chain of custody that is tamper-evident: modifying any event invalidates all subsequent hashes.
+### Live Mid-Run Seat Swapping
 
-### Retry and Escalation Logic
-
-The orchestrator implements configurable retry logic for agent failures. If the Planner fails to produce a valid `EPACPlan` after a configured number of attempts, the orchestrator escalates to the Expert with a failure summary. The Expert can choose to revise the `EPACSpec`, adjust the configuration, or abandon the run.
-
-Rejection cycles at the gates follow a similar pattern. If the Actor fails to satisfy the Critic's findings after a configured number of revision cycles, the run is escalated to the Expert with the full history of attempts and findings. Infinite revision loops are not possible.
-
-### Parallelism and Concurrency
-
-For pipelines where the `EPACPlan` contains independent task groups, the orchestrator can run Actor instances in parallel against non-overlapping file sets. Each Actor instance operates in its own sandbox. The Critic reviews the merged `EPACImplementation` after all Actor instances complete.
-
-Parallel execution requires that the Planner explicitly mark tasks as parallelizable in the `EPACPlan`. Tasks with shared dependencies are never run in parallel. The orchestrator enforces this through the dependency graph, not through prompt engineering.
-
-### Integration Points
-
-The orchestrator exposes webhook endpoints for integration with external systems: CI/CD pipelines, ticketing systems, code review platforms, and audit logging infrastructure. Gate approval decisions can be captured through these webhooks rather than requiring Experts to interact directly with the EPAC interface. This allows EPAC pipelines to integrate naturally into existing engineering workflows.
-
----
-
-## Chapter 8: Governance and Compliance
-
-EPAC is designed from the ground up to satisfy the governance requirements that enterprise AI deployments face from regulators, auditors, and internal risk teams.
-
-### The RACI Model
-
-Accountability in EPAC follows a strict RACI structure. Every activity in the pipeline has exactly one Accountable party and one or more Responsible parties.
-
-| Activity | Responsible | Accountable | Consulted | Informed |
-|---|---|---|---|---|
-| Write EPACSpec | Expert | Expert | Domain SMEs | AI Owner |
-| Produce EPACPlan | Planner (AI) | Expert | Expert | AI Owner |
-| Gate 1 Approval | Expert | Expert | Security Team | AI Owner |
-| Produce EPACImplementation | Actor (AI) | Expert | Expert | AI Owner |
-| Produce EPACReview | Critic (AI) | AI Owner | Security Team | Expert |
-| Gate 2 Approval | Expert | Expert | Security Team | AI Owner |
-| Production Deployment | DevOps | AI Owner | Expert | Compliance |
-
-The key principle: AI systems are Responsible for the quality of their outputs within their defined role. They are never Accountable. Accountability for every activity rests with a human: the Expert for domain decisions and the AI Owner for AI system behavior. This distinction is not semantic. It determines who answers to the regulator when something goes wrong.
-
-### Immutable Audit Trail
-
-Every EPAC pipeline run produces an immutable, hash-chained audit trail. This trail records:
-
-- The full content of every typed artifact (EPACSpec, EPACPlan, EPACImplementation, EPACReview) at the time of production.
-- The identity and timestamp of every human decision (Gate 1, Gate 2).
-- The model identifiers and version strings of the Planner, Actor, and Critic at the time of execution.
-- The configuration parameters (autonomy level, sandbox settings, tool versions) in effect during the run.
-
-This evidence satisfies the documentation requirements of all major AI governance frameworks and is sufficient for post-incident forensic analysis.
-
-### Regulatory Alignment
-
-**EU AI Act (Article 14: Human Oversight).** Article 14 requires that high-risk AI systems allow natural persons to effectively oversee and intervene in AI system outputs. EPAC's two-gate structure directly implements this requirement. Gate 1 provides oversight over the plan before implementation begins. Gate 2 provides intervention authority before any change reaches production. The immutable audit trail satisfies Article 14's documentation requirements.
-
-**NIST AI RMF.** The NIST AI Risk Management Framework organizes AI governance into four functions: GOVERN, MAP, MEASURE, and MANAGE.
-
-| NIST Function | EPAC Implementation |
-|---|---|
-| GOVERN | RACI structure, autonomy level policy, pipeline configuration |
-| MAP | EPACSpec risk_level, Planner risk_flags, Critic policy_violations |
-| MEASURE | EPACReview goal_alignment_score, SARIF findings, test coverage |
-| MANAGE | Gate decisions, Critic rejection cycles, escalation logic |
-
-**ISO 42001.** ISO 42001 is the AI management system standard. EPAC's typed artifacts, versioned configurations, and audit trail provide the documented evidence that ISO 42001 audits require. The framework's explicit role boundaries support ISO 42001's requirements for defined responsibilities and competencies.
-
-### Security: OWASP Agentic Top 10
-
-The Critic's security review is structured around the OWASP Agentic Top 10, the emerging standard for agentic AI security risks. Key categories that EPAC specifically addresses:
-
-- **Prompt injection:** The Critic evaluates all external data entry points.
-- **Insecure tool use:** The Actor's tool set is explicitly declared in the pipeline configuration and audited.
-- **Excessive agency:** Autonomy levels and sandbox constraints limit what the Actor can do.
-- **Privilege escalation:** Short-lived, scoped credentials prevent credential abuse.
-- **Data exfiltration:** Network restrictions in the Actor's sandbox prevent unauthorized data transfer.
-
----
-
-## Chapter 9: Getting Started
-
-EPAC is available as a Python package. The core library supports LangGraph for orchestration and LiteLLM for multi-provider LLM routing.
-
-### Installation
-
-Install the base package with the recommended extras:
+Need stronger eyes on pass 2, or want to step into the Actor seat yourself after seeing the first draft? Swap any stage live without losing history.
 
 ```bash
-pip install "epac[langgraph,litellm]"
+/epac swap critic anthropic/claude-opus-4-6
+/epac swap actor human
 ```
 
-To install all available extras (including additional static analysis tools and storage backends):
+Or simply say *"swap Critic to Opus from here"* in chat.
+
+---
+
+## Chapter 8: Orchestration, Durable State, and Mechanical Guardrails
+
+The EPAC engine (`epac/engine.py`) is an explicit, deterministic state machine backed by profile-scoped SQLite storage (`epac/store.py`).
+
+### State Lifecycle (`RunPhase` and `RunStatus`)
+
+A run moves through explicit phases (`init` -> `planning` -> `plan_critique` -> `acting` -> `output_critique` -> `expert_review` -> `shipped`), with clean branches for `expert_question`, `escalated`, `aborted`, and `failed`.
+
+Every transition is persisted atomically before moving on.
+
+- **Background execution.** Loops execute in background worker threads so your main Hermes chat stays responsive. You can start an EPAC run from Desktop, close the window, and receive or answer the Expert Brief from Telegram, Slack, Discord, CLI, or Desktop later.
+- **Stall detection.** Before launching another Actor pass, the engine compares current `MUST_FIX` fingerprints against the previous round. Identical recurring defects automatically trigger `REPLAN` back to the Planner.
+- **Zero-loss Retry.** If a provider returns a transient API error or timeout during `acting` or `output_critique`, EPAC records `failed_phase` and preserves every prior plan, critique, and workspace edit. Clicking **Retry** (or running `/epac retry`) resumes cleanly from the exact failed stage.
+- **Schema repair retry.** If an LLM worker returns malformed JSON around an otherwise valid output, the engine extracts valid JSON envelopes (even on non-zero worker exit codes when a complete structured response was emitted) and performs a targeted repair retry before ever failing a stage.
+
+### Storage Layout
+
+All durable run data lives under `$HERMES_HOME/plugin-data/epac/`.
+
+```text
+~/.hermes/plugin-data/epac/
+├── epac.db                        # Profile-scoped SQLite index (runs + versioned artifacts)
+└── runs/
+    └── <run_id>/
+        ├── state.json             # Complete serialized RunState snapshot
+        ├── live.json              # Atomic real-time worker telemetry (active phase, tool tail)
+        ├── audit.jsonl            # Append-only post_tool_call audit stream
+        ├── prompts/
+        │   ├── planning_c1_r1.md
+        │   ├── plan_critique_c1_r1.md
+        │   ├── acting_c1_r1.md
+        │   └── output_critique_c1_r1.md
+        ├── logs/
+        │   ├── planning_c1_r1.jsonl
+        │   ├── plan_critique_c1_r1.jsonl
+        │   ├── acting_c1_r1.jsonl
+        │   └── output_critique_c1_r1.jsonl
+        └── worktree/              # Isolated git worktree (code track) or draft folder (doc track)
+```
+
+---
+
+## Chapter 9: Real-Time Observability (Live BPMN Flow and Execution Tracing)
+
+Running multi-model loops in the background only feels trustworthy when you can see exactly what is happening at every second. EPAC v1.0 provides complete real-time observability across Desktop, Chat, and Terminal with **zero extra LLM tokens**.
+
+### 1. Live Interactive BPMN / BPEL Process Flow
+
+Open the **EPAC** page from the Hermes Desktop left sidebar. Across the top of any selected run sits a live, theme-native 5-node BPMN process diagram:
+
+**`EXPERT` -> `PLANNER` ⇌ `PLAN CRITIC` -> `ACTOR` ⇌ `OUTPUT CRITIC` -> `EXPERT`**
+
+- Each node displays the exact configured performer (`You (Human)`, `gemini-3.8-flash`, `claude-opus-4.6`), cumulative pass count, cumulative duration, and live status (`● LIVE`, `● YOUR TURN`, `✕ FAILED`, or green completion).
+- Loopback arcs track real counts (`refine ×1`, `replan ×0`, `steered ×0`) and highlight active transitions.
+- Clicking any node filters the Execution Trace directly to that stage. A **`Hide flow`** toggle and collapsible **`« Runs`** sidebar let you reclaim full screen height and width whenever you want deep reading space.
+
+### 2. DevTools-Style Execution Trace Waterfall & Step Inspector
+
+Below the BPMN diagram, the **`Trace & Logs`** tab splits into a compact left chronological waterfall rail and a wide right-hand **Step Inspector**.
+
+- **Execution Trace Waterfall** lists every Guidance version, Planner pass, Plan Critic review, Actor pass, Output Critic review, Retry, and Ship event (plus a live ticking span while a worker is actively running) with proportional duration bars, tool counts, and token counts.
+- **Step Inspector** reveals the full story of any selected step with zero raw JSON clutter:
+  - Plain-English summaries, model badge, duration, token total, prompt cache hit percentage, and replayable Hermes `session_id`.
+  - Context-rich stage views covering exact Plan task cards and design decisions for Planner passes, `MUST_FIX` blocking findings and Guidance Check scorecards for Critic passes, and clickable changed files plus Verification Checks for Actor passes.
+  - **Plan Task Progress** automatically matches planned task files against real git deltas and live `write_file`/`patch` events so you see task completion update in real time.
+  - **Complete Expandable Tool Call Trace** correlates every `tool_use` and `tool_result` from the worker's phase-scoped JSONL log so you can click any tool call to inspect its exact input arguments, millisecond duration, and output preview.
+  - **Prompt Forensics** lets you expand the exact Markdown prompt sent to any stage.
+
+### 3. Inline Chat Card, Dockable Pane, Statusbar, and CLI `watch`
+
+- **Inline `::epac{id="<run_id>"}` card** embeds right inside your chat transcript so you see live progress, active tool calls, Critique highlights, 1-click **Play / Open**, **Retry**, **Steer**, and **Ship & Merge** without leaving your conversation.
+- **Statusbar chip & dockable right pane** keep active runs one click away from any screen in Hermes Desktop.
+- **Terminal streaming** via `hermes epac watch` tails live stage transitions and tool calls directly in any shell or tmux pane.
+- **Context injection** via `@epac:latest` or `@epac:<run_id>` pulls a run's brief, diff, and Critic findings into any regular Hermes chat.
+
+---
+
+## Chapter 10: Governance, Security, and Getting Started
+
+Auditability and governance in EPAC are not bolted on after the fact. They fall directly out of separating roles, persisting typed artifacts, enforcing `pre_tool_call` boundaries, and recording real diffs and tool logs.
+
+### Accountability and Compliance Alignment
+
+- **Clear human accountability.** AI stages are Responsible for bounded execution within their seat, while human Experts (or the human operators governing autonomous rosters) remain Accountable for intent and shipping decisions.
+- **EU AI Act (Article 14).** Meaningful human oversight is operationalized through non-blocking Expert sign-off, `ASK_EXPERT` escalations, and isolated worktree staging where nothing hits `main` until approved.
+- **NIST AI RMF & ISO 42001.** Versioned `.epac.yaml` configurations, `StageProvenance` metadata (exact model, provider, session ID, duration, token usage, commit hash), SARIF 2.1.0 security exports, and `audit.jsonl` tool logs satisfy audit and post-incident forensic needs out of the box.
+- **OWASP Agentic Top 10.** Addressed mechanically via read-only Planner/Critic guards, Actor workspace containment, `.github/workflows` protection, anti-recursion blocking, and cross-model Critic review.
+
+### Install in 30 Seconds
+
+EPAC requires Python 3.11+ and Hermes Agent. No separate API keys or external orchestrators are needed because EPAC uses your existing Hermes providers.
 
 ```bash
-pip install "epac[all]"
+hermes plugins install jthomason/epac
+hermes plugins enable epac
+hermes epac --help
 ```
 
-### Prerequisites
+*(If you plan to use `runner: fast` with explicit provider/model overrides, run `hermes plugins capabilities epac` to review and grant `llm.provider_override` and `llm.model_override` interactively.)*
 
-- Python 3.11 or later.
-- API credentials for at least one LLM provider (OpenAI, Anthropic, Google, or any LiteLLM-compatible endpoint).
-- For production deployments: a container runtime (Docker or Podman) for Actor sandboxing.
+### Your First Three Runs
 
-### Your First Pipeline
+#### 1. Conversational Software Feature (Classic EPAC)
 
-The following example implements the canonical rate limiting use case. It demonstrates the full EPAC configuration including dual-provider Critic setup.
+Open any git repo in Hermes Desktop or CLI and talk naturally.
 
-```python
-import asyncio
-from epac import EPACPipeline, EPACConfig
-from epac.artifacts import EPACSpec
-from epac.artifacts.spec import AcceptanceCriterion, RiskLevel
+```text
+In this project, let's use google/gemini-2.5-pro for Planner and Actor, and anthropic/claude-opus-4-6 for Critic.
 
-async def main():
-    spec = EPACSpec(
-        created_by="you@example.com",
-        title="Add rate limiting to the API",
-        goal="Implement per-client rate limiting using Redis.",
-        acceptance_criteria=[
-            AcceptanceCriterion(
-                given="a client sends 101 requests in 60 seconds",
-                when="using the same API key",
-                then="the 101st request returns HTTP 429",
-            )
-        ],
-        risk_level=RiskLevel.MEDIUM,
-    )
-    config = EPACConfig(
-        llm_model="openai/gpt-4o",
-        critic_llm_model="anthropic/claude-3-7-sonnet-20250219",
-        critic_tools=["bandit", "semgrep"],
-    )
-    pipeline = EPACPipeline(config=config)
-    result = await pipeline.run(spec=spec)
-    print(f"Completed: {result.completed}")
-
-asyncio.run(main())
+Now use EPAC to add an HMAC-SHA256 webhook verifier module with constant-time signature comparison, 5-minute replay-window rejection, and full pytest coverage.
 ```
 
-### Configuration Reference
+Watch the inline `::epac` card or open the **EPAC** sidebar page to follow the live BPMN diagram, Plan refinement, Actor tool calls, and Output Critic verification. When the Expert Brief arrives, review the diff and click **Ship & Merge** (or send follow-up guidance for Cycle 2).
 
-The `EPACConfig` object controls the pipeline's behavior. Key parameters:
+#### 2. Pair Mode (You Write, AI Critiques)
 
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `llm_model` | str | Required | LiteLLM model string for Planner and Actor |
-| `critic_llm_model` | str | Required | LiteLLM model string for Critic (different provider recommended) |
-| `autonomy_level` | int | 3 | Pipeline autonomy level (1-5) |
-| `critic_tools` | list[str] | [] | Static analysis tools for the Critic |
-| `sandbox_ttl_seconds` | int | 900 | Actor credential TTL in seconds |
-| `max_revision_cycles` | int | 3 | Maximum Actor-Critic revision iterations before escalation |
-| `audit_backend` | str | "local" | Audit trail storage: "local", "s3", or "azure_blob" |
+```bash
+/epac --preset pair --c anthropic/claude-opus-4-6 Refactor authentication middleware to support key rotation
+```
 
-### Writing Good Acceptance Criteria
+Edit files directly in the worktree, then run `/epac done` to trigger an unbiased Critic pass on your real diff.
 
-The quality of the `EPACSpec` determines the quality of everything that follows. These practices consistently produce better results:
+#### 3. Non-Code Document or Contract Review (`doc` Track)
 
-- Write exactly one GIVEN/WHEN/THEN per testable behavior. Do not bundle multiple behaviors into one criterion.
-- Make the THEN clause a concrete, measurable outcome (HTTP status code, database record state, function return value) rather than a subjective description.
-- Specify what should NOT happen as a separate criterion if it matters (for example, a criterion asserting that rate-limited requests are not charged).
-- Set `risk_level` conservatively. Upgrading autonomy is easy; recovering from an under-constrained high-autonomy run is not.
+```text
+Use EPAC on ~/contracts/vendor-msa.pdf against our startup legal checklist. Flag uncapped liability, auto-renewal traps, and SLA carve-outs, and draft redline counter-language ready to email back. Use Opus to plan, Sonnet to draft, and Gemini to critique.
+```
 
-### Next Steps
+EPAC switches automatically to the `doc` track, iterates across versioned Markdown drafts (`iter-1.md`, `iter-2.md`), and delivers redline diffs showing exactly what the Critic caught between passes.
 
-After running your first pipeline:
+### Quick Command Reference
 
-1. Review the `EPACPlan` your Planner produced and compare it to what you expected. The gap reveals where your `EPACSpec` was ambiguous.
-2. Examine the `EPACReview` SARIF report even when the Critic recommends APPROVE. Understanding what the Critic evaluated (and what it did not flag) builds confidence in the framework's coverage.
-3. Enable the audit backend for your environment. Local audit trails are useful for development; production deployments require durable, tamper-evident storage.
-4. Tune the `autonomy_level` to match your team's risk tolerance. Most teams start at Level 3 and move to Level 2 for routine, low-complexity tasks after building confidence in the pipeline's outputs.
+| Action | Natural Chat | Slash / CLI Shortcut |
+|---|---|---|
+| Start a loop | *"Use EPAC to build..."* | `/epac <guidance>` |
+| Set project model roster | *"In this project use X for Planner/Actor and Y for Critic"* | `/epac project set --p X --a X --c Y` |
+| Stream live activity | Open **EPAC** sidebar page | `hermes epac watch` |
+| Steer mid-flight | *"Also exclude /health from rate limiting"* | `/epac steer "<note>"` |
+| Swap a seat live | *"Swap Critic to Opus"* | `/epac swap critic <model\|human>` |
+| Signal human Actor done | *"Ready for Critic"* | `/epac done` |
+| Retry after transient failure | Click **Retry** in card or EPAC page | `/epac retry` |
+| Inspect diff or log | Open **Changes** or **Trace & Logs** tab | `/epac diff` / `/epac log` |
+| Accept and merge/export | *"Ship it"* or click **Ship & Merge** | `/epac ship` |
 
 ---
 
@@ -542,4 +550,4 @@ After running your first pipeline:
 
 ---
 
-*EPAC Framework Documentation. Better outputs through structured iteration. Auditability and governance as natural consequences.*
+*EPAC for Hermes Agent Documentation. Better outputs through structured iteration. Auditability and governance as natural consequences.*

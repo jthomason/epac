@@ -334,6 +334,13 @@ Switch workflows in one flag without editing config.
 
 ---
 
+## Documentation
+
+- [EPAC Guide / Ebook (`docs/ebook.md`)](docs/ebook.md) covers all four roles, configurable human and LLM seats, workspace isolation, mechanical guardrails, real-time BPMN observability, and hands-on walkthroughs.
+- [EPAC Pattern Specification v2.0 (`docs/pattern.md`)](docs/pattern.md) provides the formal architectural pattern specification, artifact contracts, convergence guarantees, and governance mappings.
+
+---
+
 ## Prior Work and Inspiration
 
 The iterative separation of planning, execution, and independent evaluation draws on established research.
