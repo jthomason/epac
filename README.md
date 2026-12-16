@@ -8,6 +8,8 @@
 
 ![EPAC Live Monitor in Hermes Desktop showing the interactive BPMN process diagram, Execution Trace waterfall, Plan Task Progress checklist, and Tool Call Inspector](docs/assets/epac-desktop-monitor.png)
 
+> **Want the full deep dive?** This repository includes two complete companion books updated for the Hermes Agent v1.0 architecture. Read [The EPAC Guide (`docs/ebook.md`)](docs/ebook.md) for the ten-chapter practitioner handbook, or [The EPAC Pattern Specification (`docs/pattern.md`)](docs/pattern.md) for the formal architecture spec, artifact contracts, and governance mappings.
+
 ---
 
 ## What Is EPAC?
@@ -336,10 +338,27 @@ Switch workflows in one flag without editing config.
 
 ---
 
-## Documentation
+## The EPAC Books
 
-- [EPAC Guide / Ebook (`docs/ebook.md`)](docs/ebook.md) covers all four roles, configurable human and LLM seats, workspace isolation, mechanical guardrails, real-time BPMN observability, and hands-on walkthroughs.
-- [EPAC Pattern Specification v2.0 (`docs/pattern.md`)](docs/pattern.md) provides the formal architectural pattern specification, artifact contracts, convergence guarantees, and governance mappings.
+EPAC ships with two full-length companion documents in `docs/` that cover both day-to-day craft and formal enterprise systems architecture.
+
+### 1. [The EPAC Guide for Hermes Agent (`docs/ebook.md`)](docs/ebook.md)
+
+A ten-chapter practitioner ebook written for developers, writers, researchers, and team leads who want to get the most out of multi-model refinement loops.
+
+- **Chapters 1 and 2** break down why single-shot agents hit a quality ceiling (intent drift, sunk-cost self-review, discarded iteration) and how EPAC's Hermes-native architecture solves it without bureaucratic forms.
+- **Chapters 3 through 6** go deep into each role (Expert, Planner, Actor, Critic), showing how verbatim guidance stays pinned as the North Star, why Plan Critique catches structural bugs before code is written, how real git worktrees and doc redlines replace synthetic JSON, and how Critic verdicts (`SATISFIED`, `REFINE`, `REPLAN`, `ASK_EXPERT`) keep loops sharp.
+- **Chapters 7 and 8** explain configurable human and LLM seats, presets (`classic`, `pair`, `architect`, `reviewer`, `autonomous`), runner modes (`agent`, `fast`, `cli`), three-layer `.epac.yaml` precedence, durable SQLite state, and mechanical `pre_tool_call` guardrails.
+- **Chapters 9 and 10** walk through zero-token real-time observability (the live BPMN diagram, Execution Trace Waterfall, Plan Task Progress checklist, and Tool Call Inspector), governance alignment, and complete step-by-step runs.
+
+### 2. [The EPAC Pattern Specification v2.0 (`docs/pattern.md`)](docs/pattern.md)
+
+A formal software and systems architecture pattern specification modeled after Hohpe and Woolf's *Enterprise Integration Patterns*, written for architects, security engineers, and compliance reviewers.
+
+- **Problem, Forces, and Solution** formally define the tensions between speed, autonomy, oversight, and quality, along with the full five-node BPMN loop topology and Critic verdict algebra.
+- **Convergence and Anti-Thrashing Guarantees** specify binary severity discipline (`MUST_FIX` vs `SUGGESTION`), the Pydantic verdict invariant, no-moving-goalposts rules, fingerprint-based stall detection into automatic `REPLAN`, and mid-run recovery.
+- **Artifact Contracts and Mechanical Enforcement** document every Pydantic v2 schema (`GuidanceVersion`, `PlanArtifact`, `ActorOutput`, `CritiqueArtifact`, SARIF 2.1.0, `StageProvenance`, `RunState`), `pre_tool_call` / `post_tool_call` runtime boundaries, and `live.json` / `trace.py` observability internals.
+- **Governance and Regulatory Mapping** include the RACI accountability matrix and concrete mappings to EU AI Act Article 14, NIST AI RMF, ISO/IEC 42001, and the OWASP Agentic Top 10.
 
 ---
 
