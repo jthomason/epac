@@ -239,7 +239,7 @@ function useEpacRuns() {
     queryKey: RUNS_QUERY_KEY,
     queryFn: async () => {
       try {
-        const res = await host.request('plugin.epac.runs', { limit: 20 })
+        const res = await host.request('plugin.epac.runs', { limit: 50 })
         return Array.isArray(res?.runs) ? res.runs : []
       } catch {
         return []
@@ -925,6 +925,7 @@ function EpacMonitorView({ wide = false }) {
   const tab = useValue($focusedTab)
   const setTab = next => $focusedTab.set(next)
   const [showFailed, setShowFailed] = useState(false)
+  const [runFilter, setRunFilter] = useState('')
   const [steerText, setSteerText] = useState('')
   const [busyAction, setBusyAction] = useState(false)
 
@@ -933,7 +934,7 @@ function EpacMonitorView({ wide = false }) {
   const olderFailedCount = runs.filter(
     r => (r.status === 'failed' || r.status === 'aborted') && r.run_id !== latestId && r.run_id !== focusedId
   ).length
-  const visibleRuns = showFailed
+  const statusFiltered = showFailed
     ? runs
     : runs.filter(
         r =>
@@ -941,7 +942,17 @@ function EpacMonitorView({ wide = false }) {
           r.run_id === latestId ||
           r.run_id === focusedId
       )
-  const displayRuns = visibleRuns.length ? visibleRuns : runs
+  const q = runFilter.trim().toLowerCase()
+  const displayRuns = q
+    ? statusFiltered.filter(
+        r =>
+          (r.title || '').toLowerCase().includes(q) ||
+          (r.run_id || '').toLowerCase().includes(q) ||
+          humanStatusLabel(r.status).toLowerCase().includes(q)
+      )
+    : statusFiltered.length
+    ? statusFiltered
+    : runs
 
   const selected =
     (focusedId ? runs.find(r => r.run_id === focusedId) : null) ||
@@ -1004,58 +1015,115 @@ function EpacMonitorView({ wide = false }) {
   const refLog = Array.isArray(selected.refinement_log) ? [...selected.refinement_log].reverse() : []
   const elapsed = isRunning ? formatElapsed(live.stage_started_at_ms, now) : ''
 
-  return jsxs('div', {
-    className: cn('flex h-full flex-col gap-3 overflow-hidden text-xs text-foreground', wide ? 'max-w-5xl p-5' : 'p-3'),
+  const runsPanel = jsxs('div', {
+    className: cn(
+      'flex flex-col gap-2 overflow-hidden',
+      wide
+        ? 'h-full w-[280px] shrink-0 border-r border-(--ui-stroke-tertiary) pr-3'
+        : 'max-h-[168px] shrink-0 rounded-md border border-(--ui-stroke-tertiary) p-2'
+    ),
     children: [
-      // Human-labeled Runs selector (titles + status + time, no cryptic bare hashes!)
       jsxs('div', {
-        className: 'flex flex-col gap-1.5',
+        className: 'flex items-center justify-between gap-2',
         children: [
-          jsxs('div', {
-            className: 'flex items-center justify-between',
-            children: [
-              jsx('span', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)', children: 'Recent EPAC Runs' }),
-              olderFailedCount > 0
-                ? jsx('button', {
-                    type: 'button',
-                    onClick: () => setShowFailed(v => !v),
-                    className: 'text-[11px] text-(--ui-text-tertiary) hover:text-foreground',
-                    children: showFailed ? 'Hide older failed/stopped' : `Show ${olderFailedCount} older failed/stopped`
-                  })
-                : null
-            ]
+          jsx('span', {
+            className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-text-tertiary)',
+            children: `EPAC Runs (${displayRuns.length})`
           }),
-          jsx('div', {
-            className: 'flex items-center gap-1.5 overflow-x-auto pb-1',
-            children: displayRuns.slice(0, 8).map(r =>
-              jsxs(
-                'button',
-                {
-                  key: r.run_id,
-                  type: 'button',
-                  title: `${r.title} (${r.run_id})`,
-                  onClick: () => $focusedRunId.set(r.run_id),
-                  className: cn(
-                    'inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] transition-colors',
-                    r.run_id === selected.run_id
-                      ? 'border-(--ui-accent) bg-(--chrome-action-hover) font-medium text-foreground'
-                      : 'border-(--ui-stroke-tertiary) text-(--ui-text-tertiary) hover:text-foreground'
-                  ),
-                  children: [
-                    r.status === 'running' || r.background_running
-                      ? jsx(GlyphSpinner, { className: 'text-(--ui-accent)', spinner: 'braille' })
-                      : jsx(StatusDot, { tone: statusTone(r.status) }),
-                    jsx('span', { className: 'max-w-[180px] truncate', children: r.title }),
-                    jsx('span', { className: 'text-[10px] text-(--ui-text-tertiary)', children: formatAgo(r.updated_at, now) })
-                  ]
-                },
-                r.run_id
-              )
-            )
-          })
+          olderFailedCount > 0
+            ? jsx('button', {
+                type: 'button',
+                onClick: () => setShowFailed(v => !v),
+                className: 'text-[10px] text-(--ui-text-tertiary) hover:text-foreground',
+                children: showFailed ? 'Hide failed' : `+${olderFailedCount} failed`
+              })
+            : null
         ]
       }),
+      wide
+        ? jsx(Input, {
+            value: runFilter,
+            onChange: e => setRunFilter(e.target.value),
+            placeholder: 'Filter runs…',
+            className: 'h-7 text-xs'
+          })
+        : null,
+      jsx('div', {
+        className: 'flex-1 overflow-y-auto',
+        children: jsxs('table', {
+          className: 'w-full border-collapse text-left',
+          children: [
+            jsx('thead', {
+              className: 'sticky top-0 bg-background text-[10px] uppercase tracking-wider text-(--ui-text-tertiary)',
+              children: jsxs('tr', {
+                className: 'border-b border-(--ui-stroke-tertiary)',
+                children: [
+                  jsx('th', { className: 'py-1 pr-2 font-medium', children: 'Run' }),
+                  !wide ? jsx('th', { className: 'py-1 pr-2 font-medium', children: 'Status' }) : null,
+                  jsx('th', { className: 'py-1 text-right font-medium', children: 'When' })
+                ]
+              })
+            }),
+            jsx('tbody', {
+              children: displayRuns.map(r => {
+                const isSel = r.run_id === selected.run_id
+                const isRunActive = r.status === 'running' || r.background_running
+                return jsxs(
+                  'tr',
+                  {
+                    key: r.run_id,
+                    title: `${r.title} (#${r.run_id})`,
+                    onClick: () => $focusedRunId.set(r.run_id),
+                    className: cn(
+                      'cursor-pointer border-b border-(--ui-stroke-tertiary)/50 transition-colors',
+                      isSel ? 'bg-(--chrome-action-hover) text-foreground' : 'text-(--ui-text-secondary) hover:bg-(--chrome-action-hover)/50 hover:text-foreground'
+                    ),
+                    children: [
+                      jsxs('td', {
+                        className: 'max-w-0 py-1.5 pr-2',
+                        children: [
+                          jsxs('div', {
+                            className: 'flex items-center gap-1.5',
+                            children: [
+                              isRunActive
+                                ? jsx(GlyphSpinner, { className: 'shrink-0 text-(--ui-accent)', spinner: 'braille' })
+                                : jsx(StatusDot, { className: 'shrink-0', tone: statusTone(r.status) }),
+                              jsx('span', { className: cn('truncate text-[11px]', isSel && 'font-semibold'), children: r.title })
+                            ]
+                          }),
+                          wide
+                            ? jsx('div', {
+                                className: 'mt-0.5 pl-3 text-[10px] text-(--ui-text-tertiary)',
+                                children: `${humanStatusLabel(r.status)}${r.files_changed ? ` · ${r.files_changed} files` : ''}`
+                              })
+                            : null
+                        ]
+                      }),
+                      !wide
+                        ? jsx('td', {
+                            className: 'whitespace-nowrap py-1.5 pr-2 text-[10px] text-(--ui-text-tertiary)',
+                            children: humanStatusLabel(r.status)
+                          })
+                        : null,
+                      jsx('td', {
+                        className: 'whitespace-nowrap py-1.5 text-right text-[10px] text-(--ui-text-tertiary)',
+                        children: formatAgo(r.updated_at, now)
+                      })
+                    ]
+                  },
+                  r.run_id
+                )
+              })
+            })
+          ]
+        })
+      })
+    ]
+  })
 
+  const detailPanel = jsxs('div', {
+    className: 'flex min-w-0 flex-1 flex-col gap-3 overflow-hidden',
+    children: [
       // Plain-English Status Banner explaining what is happening and what to do next
       jsxs('div', {
         className: cn(
@@ -1337,6 +1405,14 @@ function EpacMonitorView({ wide = false }) {
         ]
       })
     ]
+  })
+
+  return jsxs('div', {
+    className: cn(
+      'flex h-full overflow-hidden text-xs text-foreground',
+      wide ? 'flex-row gap-4 p-4' : 'flex-col gap-2.5 p-3'
+    ),
+    children: [runsPanel, detailPanel]
   })
 }
 
