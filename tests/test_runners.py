@@ -47,7 +47,7 @@ def test_human_runner_parks_without_blocking(tmp_path: Path):
 
 def test_hermes_agent_runner_argv_env_and_stream_json(monkeypatch, tmp_path: Path):
     cfg = StageConfig(
-        performer="anthropic/claude-opus-4-6@high",
+        performer="openrouter/anthropic/claude-opus-4-6@high",
         runner="agent",
         toolsets=["file", "terminal"],
         session="persistent",
@@ -95,7 +95,7 @@ def test_hermes_agent_runner_argv_env_and_stream_json(monkeypatch, tmp_path: Pat
     assert "stream-json" in captured["argv"]
     assert "--continue" in captured["argv"]
     assert "--provider" in captured["argv"]
-    assert "anthropic" in captured["argv"]
+    assert "openrouter" in captured["argv"]
     assert "--reasoning" in captured["argv"]
 
 

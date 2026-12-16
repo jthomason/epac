@@ -127,41 +127,25 @@ class StageConfig(BaseModel):
         if not self.model:
             self.model = spec
 
-        # Infer provider prefix when explicit "provider/model" and provider not set.
-        # Keep OpenRouter-style 2-slash specs intact (e.g. openrouter/anthropic/claude-opus-4-6).
+        # Infer explicit provider only for unambiguous Hermes provider prefixes (not OpenRouter vendor/model IDs
+        # like `anthropic/claude-opus-4-6`, `google/gemini-2.5-pro`, `openai/gpt-5` which must stay intact so
+        # users on OpenRouter or custom gateways route them through their active Hermes provider).
         if not self.provider and "/" in self.model:
             head, tail = self.model.split("/", 1)
             head_l = head.lower()
-            known_providers = {
-                "anthropic",
-                "openai",
-                "openai-codex",
+            explicit_only_providers = {
                 "openrouter",
-                "gemini",
-                "google",
-                "deepseek",
-                "xai",
+                "openai-codex",
                 "nous",
-                "zai",
-                "minimax",
                 "kimi-coding",
-                "fireworks",
-                "together",
                 "bedrock",
                 "vertex",
+                "azure-foundry",
                 "custom",
             }
-            if head_l in known_providers:
-                if head_l == "google":
-                    # Gemini API uses provider "gemini" or OpenRouter "google/..." — preserve full model id
-                    # so OpenRouter users with `google/gemini-2.5-pro` work cleanly when provider is auto.
-                    pass
-                else:
-                    self.provider = head_l
-                    if head_l != "openrouter":
-                        self.model = tail
-                    else:
-                        self.model = tail
+            if head_l in explicit_only_providers:
+                self.provider = head_l
+                self.model = tail
 
         return self
 

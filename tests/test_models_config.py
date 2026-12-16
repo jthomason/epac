@@ -27,8 +27,16 @@ def test_parse_stage_specs():
     assert g.reasoning == "high"
 
     c = parse_stage_spec("anthropic/claude-opus-4-6", stage="critic")
-    assert c.provider == "anthropic"
-    assert c.model == "claude-opus-4-6"
+    assert c.provider == ""
+    assert c.model == "anthropic/claude-opus-4-6"
+
+    or_spec = parse_stage_spec("openrouter/anthropic/claude-opus-4-6", stage="critic")
+    assert or_spec.provider == "openrouter"
+    assert or_spec.model == "anthropic/claude-opus-4-6"
+
+    codex = parse_stage_spec("openai-codex/gpt-5.3-codex", stage="actor")
+    assert codex.provider == "openai-codex"
+    assert codex.model == "gpt-5.3-codex"
 
     f = parse_stage_spec("fast:haiku", stage="critic")
     assert f.runner == "fast"
