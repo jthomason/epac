@@ -368,6 +368,10 @@ A formal software and systems architecture pattern specification modeled after H
 
 A formal computer science preprint (*EPAC: A Configurable-Seat Expert-Planner-Actor-Critic Architecture for Verifiable Multi-Model Agentic Refinement*, `cs.AI` / `cs.SE` / `cs.MA`) available as [typeset PDF (`epac-arxiv.pdf`)](docs/paper/epac-arxiv.pdf), [LaTeX source (`epac-arxiv.tex`)](docs/paper/epac-arxiv.tex), and [Markdown (`epac-paper.md`)](docs/paper/epac-paper.md). Covers motivation, prior art (Konda and Tsitsiklis, PACMAN, ReAct, Self-Refine, Reflexion, CRITIC, CriticGPT, Multiagent Debate, MetaGPT, AutoGen, Gao and Juluri), formal role and verdict algebra, finite-termination proof, mechanical tool guardrails, real execution telemetry, and a compute-matched empirical evaluation protocol.
 
+### 4. [Enterprise EPAC Conceptual Design Document (`docs/enterprise-architecture.md`)](docs/enterprise-architecture.md)
+
+An enterprise systems architecture and operating model blueprint for systematizing EPAC across an entire organization (engineering, security, legal, finance, and operations). Covers the three-plane reference architecture (Control Plane, Zero-Trust MicroVM Execution Fleet + MCP Tool Policy Gateway, Intelligence & Critic Registry), Multi-Critic Panels, Signed Provenance Bundles, Risk Tiers 0 through 4, Defect-to-Skill Distillation, Critic Calibration Harnesses, and a four-phase rollout playbook.
+
 ---
 
 ## Prior Work and Inspiration
