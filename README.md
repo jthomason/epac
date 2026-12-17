@@ -364,6 +364,10 @@ A formal software and systems architecture pattern specification modeled after H
 - **Artifact Contracts and Mechanical Enforcement** document every Pydantic v2 schema (`GuidanceVersion`, `PlanArtifact`, `ActorOutput`, `CritiqueArtifact`, SARIF 2.1.0, `StageProvenance`, `RunState`), `pre_tool_call` / `post_tool_call` runtime boundaries, and `live.json` / `trace.py` observability internals.
 - **Governance and Regulatory Mapping** include the RACI accountability matrix and concrete mappings to EU AI Act Article 14, NIST AI RMF, ISO/IEC 42001, and the OWASP Agentic Top 10.
 
+### 3. [arXiv-Style Technical Paper (`docs/paper/`)](docs/paper/epac-paper.md)
+
+A formal computer science preprint (*EPAC: A Configurable-Seat Expert-Planner-Actor-Critic Architecture for Verifiable Multi-Model Agentic Refinement*, `cs.AI` / `cs.SE` / `cs.MA`) available as [typeset PDF (`epac-arxiv.pdf`)](docs/paper/epac-arxiv.pdf), [LaTeX source (`epac-arxiv.tex`)](docs/paper/epac-arxiv.tex), and [Markdown (`epac-paper.md`)](docs/paper/epac-paper.md). Covers motivation, prior art (Konda and Tsitsiklis, PACMAN, ReAct, Self-Refine, Reflexion, CRITIC, CriticGPT, Multiagent Debate, MetaGPT, AutoGen, Gao and Juluri), formal role and verdict algebra, finite-termination proof, mechanical tool guardrails, real execution telemetry, and a compute-matched empirical evaluation protocol.
+
 ---
 
 ## Prior Work and Inspiration

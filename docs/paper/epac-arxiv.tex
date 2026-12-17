@@ -1,0 +1,372 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+
+\title{\textbf{EPAC: A Configurable-Seat Expert-Planner-Actor-Critic Architecture for Verifiable Multi-Model Agentic Refinement}}
+
+\author{
+  James Thomason \\
+  \texttt{james@thomason.io} \\
+  \url{https://github.com/jthomason/epac}
+}
+
+\date{December 2026 \\ \small Preprint --- cs.AI / cs.SE / cs.MA}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Large language model (LLM) agents increasingly perform complex, multi-step engineering and analytical tasks across real codebases and document repositories. Despite rapid improvements in base-model capability, single-agent execution remains vulnerable to three structural failure modes: progressive intent drift over long trajectories, ineffective intrinsic self-correction within a shared context window, and the accumulation of unverified assumptions across editing passes. Conversely, heavyweight multi-agent governance frameworks frequently impose rigid specification schemas and blocking manual gates that practitioners bypass in routine work.
+
+We present \textbf{EPAC} (Expert--Planner--Actor--Critic), an open-source multi-stage agentic refinement architecture and native Hermes Agent plugin. EPAC decomposes iterative synthesis into four strictly bounded roles whose seats are independently configurable as either a human operator or any reachable LLM runner, and are hot-swappable mid-execution. Rather than limiting evaluation to post-hoc code review, EPAC interposes an independent, clean-context Critic after \emph{both} planning and execution, governed by a four-verdict algebra (\textsc{Satisfied}, \textsc{Refine}, \textsc{Replan}, \textsc{AskExpert}), binary finding severity discipline, normalized defect fingerprinting for automatic stall detection, and mechanical runtime tool guards (\texttt{pre\_tool\_call} / \texttt{post\_tool\_call}) over isolated git worktrees and versioned document workspaces. We further introduce a zero-extra-token observability model that reconstructs an interactive five-node BPMN process graph, a cascading Gantt execution-trace waterfall, correlated tool-call forensics, and live plan-task progress directly from persisted worker event streams. We formalize the EPAC state machine, situate the design within the literature on actor-critic learning, verbal reflection, tool-interactive critiquing, and multi-agent software engineering, present telemetry from a real end-to-end execution trace, and outline a controlled empirical evaluation protocol.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Autonomous language agents have progressed from single-turn code completion to multi-turn tool-using systems capable of navigating repositories, editing multiple files, executing test harnesses, and synthesizing structured technical reports \cite{yao2023react}. Yet operational experience reveals a persistent reliability gap between what frontier models can produce in principle and what single-agent trajectories deliver in practice.
+
+When a single agent plans, implements, and reviews its own work within one monotonically growing context window, three structural pathologies compound:
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Intent drift without an immutable reference.} As tool outputs, stack traces, and local workarounds fill the context window, the effective objective shifts from the user's stated goal toward whatever satisfies immediate local heuristics (for example, weakening unit assertions to make a failing test suite pass).
+  \item \textbf{Failure of intrinsic self-correction.} Empirical studies demonstrate that LLMs struggle to reliably correct their own reasoning without external feedback signals, and can even degrade valid initial solutions under naive self-reflection \cite{huang2024cannot}. Within a shared trajectory, a model retains its prior rationalizations and exhibits correlated blind spots when auditing its own output.
+  \item \textbf{Unstructured, non-accumulating iteration.} When a human operator detects a defect and reprompts from scratch, the diagnostic evidence from earlier attempts, the architectural rationale behind design choices, and the proof of regression freedom are discarded at the end of the session.
+\end{enumerate}
+
+At the opposite extreme, early enterprise workflow proposals attempted to cure agent unreliability with upfront formal specification wizards (such as mandatory multi-field YAML schemas and Gherkin acceptance tables) combined with mandatory human gates at every stage boundary. While theoretically auditable, such designs impose severe interaction friction that pushes builders back toward ad-hoc single-shot prompting.
+
+This paper introduces \textbf{EPAC} (Expert--Planner--Actor--Critic), a role-separated refinement architecture engineered to capture the quality compounding of multi-model adversarial iteration while preserving natural, low-friction human interaction. Implemented as a native Manifest v2 plugin for Hermes Agent,\footnote{Reference implementation available under Apache 2.0 at \url{https://github.com/jthomason/epac}.} EPAC makes five primary contributions:
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Uniform Configurable-Seat Binding.} Every role in $\{\text{Expert}, \text{Planner}, \text{Actor}, \text{Critic}\}$ binds independently to either a human operator (interacting without raw JSON or forms) or a specific LLM/runner backend (\texttt{agent}, \texttt{fast}, or external \texttt{cli} harness), with live mid-run seat swapping.
+  \item \textbf{Two-Loop Critic Refinement with Structural Replanning.} An independent, fresh-context Critic evaluates \emph{both} the Planner's architectural plan prior to implementation and the Actor's grounded workspace output after execution. A typed four-verdict algebra (\textsc{Satisfied}, \textsc{Refine}, \textsc{Replan}, \textsc{AskExpert}) combined with fingerprint-based stall detection routes structural deadlocks back to the Planner rather than burning fruitless Actor passes.
+  \item \textbf{Mechanical Runtime Role Isolation.} Rather than relying on prompt-level compliance, role boundaries (read-only Planner and Critic, strict worktree containment and CI-workflow protection for Actor, anti-recursion) are enforced mechanically via host \texttt{pre\_tool\_call} interception and recorded in an append-only \texttt{post\_tool\_call} audit log.
+  \item \textbf{Dual Grounded Workspace Tracks.} EPAC automatically isolates software engineering runs in run-scoped git worktrees (computing ground-truth diffs, verification outputs, and optional SARIF 2.1.0 static analysis findings) and non-code synthesis runs in versioned Markdown draft directories with consecutive redline diffs.
+  \item \textbf{Zero-Token Real-Time Observability.} From persisted worker JSONL streams, prompt archives, and durable SQLite run state, EPAC derives a live five-node BPMN process diagram, a cascading Gantt execution-trace waterfall, correlated tool-call timings, and automated plan-task completion tracking with zero additional LLM inference calls.
+\end{itemize}
+
+\section{Background and Prior Art}
+\label{sec:related}
+
+EPAC synthesizes insights from five distinct research threads across reinforcement learning, test-time LLM refinement, tool-grounded critique, multi-agent systems, and human-in-the-loop oversight. Table~\ref{tab:comparison} summarizes the architectural positioning of EPAC relative to representative prior frameworks.
+
+\subsection{Actor--Critic Foundations and Human-Centered PAC Loops}
+In reinforcement learning, Konda and Tsitsiklis \cite{konda1999actor} established two-timescale actor--critic methods, decoupling policy execution (the Actor) from value estimation (the Critic) to reduce update variance and stabilize convergence. Lyu et al.~\cite{lyu2019pacman} extended this separation into \textbf{PACMAN}, a hybrid symbolic--RL Planner--Actor--Critic framework incorporating human teaching into policy learning. More recently, Gao and Juluri \cite{gao2026pacman3d} applied a Planner--Actor--Critic loop with human supervision to LLM-driven 3D modeling over Blender MCP, demonstrating gains in geometric accuracy and task completion over single-prompt baselines while noting two open failure modes: Actor disregard of Critic feedback after roughly three iterations, and human directives occasionally being overridden or ignored by autonomous agents. EPAC directly addresses both limitations through pinned verbatim guidance, binary \textsc{MustFix} invariants, fingerprint-based \textsc{Replan} transitions, and mechanical host guardrails.
+
+\subsection{Test-Time Self-Refinement and Its Limits}
+Madaan et al.~\cite{madaan2023selfrefine} introduced \textsc{Self-Refine}, demonstrating that iterative feedback and refinement with a single LLM improves generation quality without parameter updates. Shinn et al.~\cite{shinn2023reflexion} proposed \textsc{Reflexion}, maintaining verbal self-reflections in an episodic memory buffer to guide subsequent trials across coding and decision-making benchmarks. Crucially, however, Huang et al.~\cite{huang2024cannot} demonstrated that \emph{intrinsic} self-correction (without external ground-truth signals or oracle stopping criteria) fails to reliably improve reasoning and can degrade initial answers. Subsequent work by Gou et al.~\cite{gou2024critic} (\textsc{CRITIC}) showed that grounding critique in external tool verification (interpreters, search, test execution) restores reliable correction. EPAC operationalizes this finding structurally: Critics inspect real workspace diffs, executed test outputs, and static analyzers rather than ungrounded natural-language claims, and operate in fresh context windows across distinct model families to break correlated error modes.
+
+\subsection{Dedicated Critic Models and Multi-Agent Debate}
+McAleese et al.~\cite{mcaleese2024criticgpt} trained \textsc{CriticGPT} via RLHF specifically to identify bugs in LLM-generated code, finding that human--critic teams caught substantially more defects with lower hallucination rates than either humans or critics alone. Du et al.~\cite{du2024debate} explored multi-agent debate, where multiple model instances propose and critique answers over rounds to improve factuality and reasoning. Unlike symmetric debate—where peers negotiate free-form prose without differentiated write permissions—EPAC imposes asymmetric, capability-bounded roles: only the Actor mutates the isolated workspace, only the Planner authors structural plans, and only the Critic issues typed blocking verdicts.
+
+\subsection{Multi-Agent Software Engineering Frameworks}
+\textsc{MetaGPT} \cite{hong2024metagpt} encodes Standardized Operating Procedures (SOPs) across specialized software roles (Product Manager, Architect, Engineer, QA) communicating via structured artifacts in a shared message pool. \textsc{AutoGen} \cite{wu2024autogen} provides programmable multi-agent conversation patterns supporting human proxy agents and tool execution. EPAC shares \textsc{MetaGPT}'s commitment to typed inter-stage artifacts and \textsc{AutoGen}'s support for human-or-LLM participation, while contributing four operational mechanisms absent from prior frameworks: (i) uniform hot-swappable human/LLM seat binding on \emph{every} role without JSON entry, (ii) Critic refinement prior to implementation (\texttt{plan\_critique}) paired with automated stall-driven \textsc{Replan}, (iii) host-enforced \texttt{pre\_tool\_call} mechanical isolation inside live git worktrees, and (iv) zero-token Gantt waterfall and BPMN execution tracing.
+
+\begin{table*}[t]
+\centering
+\small
+\caption{Architectural comparison of EPAC against representative iterative refinement and multi-agent frameworks.}
+\label{tab:comparison}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{System} & \textbf{Plan Critique} & \textbf{Cross-Model} & \textbf{Any Seat} & \textbf{Auto} & \textbf{Mechanical} & \textbf{Live Trace /} \\
+ & \textbf{Pre-Execution} & \textbf{Clean Critic} & \textbf{Human/LLM} & \textbf{Replan} & \textbf{Tool Guards} & \textbf{Waterfall} \\
+\midrule
+ReAct \cite{yao2023react} & No & No & No & No & No & No \\
+Self-Refine \cite{madaan2023selfrefine} & No & No & No & No & No & No \\
+Reflexion \cite{shinn2023reflexion} & No & No & No & No & No & No \\
+CRITIC \cite{gou2024critic} & No & No & No & No & Tool-grounded & No \\
+Multiagent Debate \cite{du2024debate} & No & Optional & No & No & No & No \\
+MetaGPT \cite{hong2024metagpt} & SOP handoff & Optional & Partial & Limited & Prompt-level & Logs \\
+AutoGen \cite{wu2024autogen} & User-defined & Optional & Proxy & User-defined & Sandbox opt. & Logs \\
+PACMAN-3D \cite{gao2026pacman3d} & No & No & Supervisor & Plan edit & MCP toolset & Scene sync \\
+\textbf{EPAC (Ours)} & \textbf{Yes} & \textbf{Yes (default)} & \textbf{Yes (all 4)} & \textbf{Yes (stall)} & \textbf{Yes (hooks)} & \textbf{Yes (0-tok)} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{The EPAC Architecture}
+\label{sec:architecture}
+
+\subsection{Formal Role Model and Seat Binding}
+Let $\mathcal{R} = \{E, P, A, C\}$ denote the four bounded roles: \textbf{Expert} ($E$), \textbf{Planner} ($P$), \textbf{Actor} ($A$), and \textbf{Critic} ($C$). A run roster is a mapping
+\begin{equation}
+  \rho : \mathcal{R} \longrightarrow \mathcal{B}, \qquad
+  \mathcal{B} = \{\textsc{Human}\} \cup \bigl(\{\texttt{agent}, \texttt{fast}, \texttt{cli}\} \times \mathcal{M} \times \mathcal{S}\bigr),
+\end{equation}
+where $\mathcal{M}$ is the set of reachable provider/model pairs (preserving router-scoped identifiers such as \texttt{google/gemini-2.5-pro} and \texttt{anthropic/claude-opus-4-6}) and $\mathcal{S} = \{\texttt{fresh}, \texttt{persistent}\}$ denotes session memory policy. Crucially, $\rho$ is mutable between stage boundaries via live seat swapping (\texttt{swap}$(r, b)$) without invalidating persisted artifacts or workspace state.
+
+Each role owns a strictly delimited function:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Expert ($E$)} supplies immutable verbatim natural-language guidance $g_v \in \mathcal{G}$ (version $v \ge 1$), optional mid-flight steering injections, answers to \textsc{AskExpert} escalations, and final shipping authorization. By default $\rho(E) = \textsc{Human}$, though $\rho(E)$ may bind to an LLM encoding explicit acceptance principles for autonomous sweeps.
+  \item \textbf{Planner ($P$)} inspects the real workspace read-only and maps $(g_v, \mathcal{W}, \Delta_{\text{steer}}, F_{\text{prev}})$ to a typed plan artifact $\Pi = (\text{summary}, \text{DoD}, [t_1, \dots, t_k], \text{decisions}, \text{risks})$, where each task $t_i$ declares explicit target file paths $\text{files}(t_i)$ and a concrete verification criterion.
+  \item \textbf{Actor ($A$)} executes $\Pi$ inside an isolated workspace $\mathcal{W}_{\text{run}}$ (defaulting to $\texttt{session} = \texttt{persistent}$ within a cycle so revision passes preserve working context and prompt-cache locality), producing real filesystem edits and executed verification checks $O = (\text{summary}, \Delta_{\text{files}}, \mathcal{V}_{\text{checks}}, h_{\text{commit}})$.
+  \item \textbf{Critic ($C$)} evaluates either $\Pi$ (during \texttt{plan\_critique}) or $(O, \text{diff}(\mathcal{W}_{\text{run}}), \mathcal{V}_{\text{checks}}, \mathcal{S}_{\text{SAST}})$ (during \texttt{output\_critique}) strictly against the pinned North Star $g_v$. By default $\rho(C)$ uses $\texttt{session} = \texttt{fresh}$ and a distinct model family from $\rho(P)$ and $\rho(A)$, eliminating sunk-cost context contamination and correlated blind spots.
+\end{itemize}
+
+\subsection{Two-Loop State Machine and Verdict Algebra}
+
+Figure~\ref{fig:bpmn} illustrates the five-node EPAC operational topology. Unlike single-loop Actor--Critic designs, EPAC executes two coupled critique loops inside each Expert cycle $c \ge 1$: a \emph{Plan Refinement Loop} ($P \rightleftharpoons C_{\text{plan}}$) capped at $R_{\text{plan}}$ rounds (default $2$), followed by an \emph{Output Verification Loop} ($A \rightleftharpoons C_{\text{out}}$) capped at $R_{\text{act}}$ rounds (default $4$), linked by a structural \textsc{Replan} back-edge capped at $R_{\text{replan}}$ cycles (default $2$).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=1.0cm and 0.7cm,
+  act/.style={rectangle, rounded corners=5pt, draw=black!75, thick, minimum width=2.0cm, minimum height=1.05cm, align=center, font=\footnotesize},
+  gw/.style={regular polygon, regular polygon sides=6, draw=black!75, thick, inner sep=1.5pt, minimum width=2.0cm, align=center, font=\footnotesize},
+  pill/.style={rectangle, rounded corners=12pt, draw=black!75, thick, minimum width=1.9cm, minimum height=1.05cm, align=center, font=\footnotesize},
+  arr/.style={-{Stealth[length=2.2mm]}, thick}
+]
+  \node[pill] (E) {\textbf{EXPERT}\\{\scriptsize Human / LLM}};
+  \node[act, right=of E] (P) {\textbf{PLANNER}\\{\scriptsize Read-only}};
+  \node[gw, right=of P] (PC) {\textbf{PLAN}\\ \textbf{CRITIC}};
+  \node[act, right=of PC] (A) {\textbf{ACTOR}\\{\scriptsize Isolated}};
+  \node[gw, right=of A] (OC) {\textbf{OUTPUT}\\ \textbf{CRITIC}};
+
+  \draw[arr] (E) -- node[above, font=\scriptsize] {$g_v$} (P);
+  \draw[arr] (P) -- node[above, font=\scriptsize] {$\Pi$} (PC);
+  \draw[arr] (PC) -- node[above, font=\scriptsize] {\textsc{Sat}} (A);
+  \draw[arr] (A) -- node[above, font=\scriptsize] {$O, \text{diff}$} (OC);
+
+  \draw[arr, orange!80!black] (PC.north) to[bend right=45] node[above, font=\scriptsize] {\textsc{Refine} ($\le R_{\text{plan}}$)} (P.north);
+  \draw[arr, orange!80!black] (OC.north) to[bend right=45] node[above, font=\scriptsize] {\textsc{Refine} ($\le R_{\text{act}}$)} (A.north);
+  \draw[arr, red!75!black, dashed] (OC.south west) to[bend left=28] node[above, font=\scriptsize] {\textsc{Replan} / Stall ($\le R_{\text{replan}}$)} (P.south);
+  \draw[arr, green!55!black] (OC.south) to[bend left=32] node[below, font=\scriptsize] {\textsc{Satisfied} $\rightarrow$ Expert Brief (Ship or $g_{v+1}$)} (E.south);
+\end{tikzpicture}
+\caption{The five-node EPAC BPMN process topology. An independent fresh-context Critic gates both planning and execution; structural flaws or repeated blocking fingerprints route back via \textsc{Replan}.}
+\label{fig:bpmn}
+\end{figure}
+
+\begin{definition}[Critique Artifact and Verdict Invariant]
+A critique artifact $K = (\text{target}, v, r, G, F, \text{fb}, q)$ consists of target stage $\text{target} \in \{\texttt{plan}, \texttt{output}\}$, verdict $v \in \mathcal{V} = \{\textsc{Satisfied}, \textsc{Refine}, \textsc{Replan}, \textsc{AskExpert}\}$, rationale $r$, per-requirement guidance verification rows $G$, typed findings $F$, actionable feedback $\text{fb}$, and optional question $q$. Each finding $f \in F$ carries a binary severity $\sigma(f) \in \{\textsc{MustFix}, \textsc{Suggestion}\}$ and a normalized defect fingerprint
+\begin{equation}
+  \phi(f) = \mathrm{norm}\bigl(\text{category}(f)\bigr) \;\Vert\; \mathrm{norm}\bigl(\text{location}(f)\bigr) \;\Vert\; \mathrm{norm}_{64}\bigl(\text{message}(f)\bigr).
+\end{equation}
+Validation enforces the strict \emph{Verdict Invariant}:
+\begin{equation}
+  F_{\text{block}}(K) := \{ f \in F : \sigma(f) = \textsc{MustFix} \} \neq \varnothing \implies v \neq \textsc{Satisfied}.
+\end{equation}
+Any Critic response declaring $v = \textsc{Satisfied}$ with $F_{\text{block}}(K) \neq \varnothing$ is mechanically downgraded to $v = \textsc{Refine}$ at schema deserialization.
+\end{definition}
+
+\subsection{Convergence, Anti-Thrashing, and Stall Escalation}
+
+Naively iterating a generator and critic risks non-termination, stylistic nitpicking, or local deadlocks where an Actor repeatedly attempts to patch a symptom caused by an architectural mistake in the plan. EPAC enforces four convergence mechanisms formalized in Algorithm~\ref{alg:epac}:
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Binary Severity Filtering.} Non-blocking \textsc{Suggestion} findings are forwarded to the Expert Brief for awareness but can never block stage advancement.
+  \item \textbf{Goalpost Stabilization.} On revision rounds $r \ge 2$, the Critic prompt embeds the exact prior blocking set $F_{\text{block}}(K_{r-1})$ and instructs the Critic to verify genuine closure and check for regressions rather than introducing orthogonal stylistic demands omitted on round $1$.
+  \item \textbf{Fingerprint-Based Stall Detection $\rightarrow$ Automatic \textsc{Replan}.} Let $\Phi_r = \{\phi(f) : f \in F_{\text{block}}(K_r)\}$ denote the set of blocking fingerprints on Actor round $r$. Whenever $\Phi_r \cap \Phi_{r-1} \neq \varnothing$ (an identical blocking defect persists across consecutive Actor passes), the orchestrator halts local Actor iteration and triggers \textsc{Replan}, returning the recurring diagnosis to the Planner.
+  \item \textbf{Bounded Escalation and Zero-Loss Retry.} Hard round caps $(R_{\text{plan}}, R_{\text{act}}, R_{\text{replan}})$ guarantee finite termination. If a budget exhausts without \textsc{Satisfied}, the engine escalates cleanly to the Expert with the accumulated evidence. If a transient provider or transport failure occurs during phase $p$, the engine persists $\texttt{failed\_phase} = p$, enabling idempotent resumption from $p$ without discarding approved plans or worktree progress.
+\end{enumerate}
+
+\begin{proposition}[Finite Termination]
+For any finite round caps $R_{\text{plan}}, R_{\text{act}}, R_{\text{replan}} \in \mathbb{Z}_{>0}$, every inner EPAC cycle executes at most
+\[
+  (R_{\text{replan}} + 1)\bigl(2 R_{\text{plan}} + 2 R_{\text{act}}\bigr)
+\]
+stage invocations before reaching a terminal or human-parked state (\textsc{ReadyForExpert}, \textsc{AwaitingHuman}, \textsc{Escalated}, or \textsc{Failed}).
+\end{proposition}
+
+\begin{algorithm}[t]
+\caption{EPAC Inner Refinement Cycle (Cycle $c$, Pinned North Star $g_v$)}
+\label{alg:epac}
+\begin{algorithmic}[1]
+\State $n_{\text{replan}} \gets 0$, $\text{plan\_fb} \gets \varnothing$
+\While{$n_{\text{replan}} \le R_{\text{replan}}$}
+  \State $\Pi \gets \varnothing$, $r_p \gets 1$
+  \While{$r_p \le R_{\text{plan}}$} \Comment{\emph{Loop 1: Plan Refinement}}
+    \State $\Pi \gets \textsc{RunStage}(P, \rho(P), g_v, \mathcal{W}_{\text{run}}, \text{plan\_fb})$
+    \State $K_p \gets \textsc{RunStage}(C, \rho(C), \texttt{plan}, g_v, \Pi)$
+    \If{$K_p.\text{verdict} = \textsc{AskExpert}$} \Return $\textsc{ParkForHuman}(K_p.q)$ \EndIf
+    \If{$K_p.\text{verdict} = \textsc{Satisfied}$} \textbf{break} \EndIf
+    \State $\text{plan\_fb} \gets K_p.\text{feedback} \cup F_{\text{block}}(K_p)$; \quad $r_p \gets r_p + 1$
+  \EndWhile
+  \State $\Phi_{\text{prev}} \gets \varnothing$, $\text{act\_fb} \gets \varnothing$, $r_a \gets 1$, $\text{replan\_req} \gets \textbf{false}$
+  \While{$r_a \le R_{\text{act}}$} \Comment{\emph{Loop 2: Output Verification}}
+    \State $O \gets \textsc{RunStage}(A, \rho(A), g_v, \Pi, \mathcal{W}_{\text{run}}, \text{act\_fb})$
+    \State $S \gets \textsc{RunScanners}(\mathcal{W}_{\text{run}})$ \Comment{\emph{Bandit, Semgrep, SARIF}}
+    \State $K_o \gets \textsc{RunStage}(C, \rho(C), \texttt{output}, g_v, O, \text{diff}(\mathcal{W}_{\text{run}}), S, F_{\text{block}}(K_{\text{prev}}))$
+    \If{$K_o.\text{verdict} = \textsc{Satisfied}$} \Return $\textsc{ReadyForExpert}(O, K_o)$ \EndIf
+    \If{$K_o.\text{verdict} = \textsc{AskExpert}$} \Return $\textsc{ParkForHuman}(K_o.q)$ \EndIf
+    \State $\Phi_{\text{cur}} \gets \{\phi(f) : f \in F_{\text{block}}(K_o)\}$
+    \If{$K_o.\text{verdict} = \textsc{Replan}$ \textbf{or} $(\Phi_{\text{cur}} \cap \Phi_{\text{prev}} \neq \varnothing)$}
+      \State $\text{plan\_fb} \gets K_o.\text{feedback}$; \quad $\text{replan\_req} \gets \textbf{true}$; \quad \textbf{break}
+    \EndIf
+    \State $\Phi_{\text{prev}} \gets \Phi_{\text{cur}}$; \quad $\text{act\_fb} \gets K_o.\text{feedback} \cup F_{\text{block}}(K_o)$; \quad $r_a \gets r_a + 1$
+  \EndWhile
+  \If{\textbf{not} $\text{replan\_req}$} \Return $\textsc{EscalateToExpert}(O, K_o)$ \EndIf
+  \State $n_{\text{replan}} \gets n_{\text{replan}} + 1$
+\EndWhile
+\State \Return $\textsc{EscalateToExpert}(\Pi, O, K_o)$
+\end{algorithmic}
+\end{algorithm}
+
+\section{System Implementation on Hermes Agent}
+\label{sec:implementation}
+
+\subsection{Plugin Surface and Conversational Ergonomics}
+EPAC is packaged as a native Hermes Agent Manifest v2 plugin (\texttt{plugin.yaml} + \texttt{epac/plugin.py}), avoiding external orchestrator daemons or duplicate API key management. To minimize prompt-token overhead in everyday chat sessions, EPAC exposes only three compact tools (\texttt{epac\_start}, \texttt{epac\_steer}, \texttt{epac\_inspect}), a three-line system-prompt hint, a lazy-loaded bundled skill (\texttt{epac:epac}), a zero-token \texttt{/epac} slash command, a \texttt{hermes epac} operator CLI, and an \texttt{@epac:<run\_id>} context reference provider. Configuration resolves cleanly across three precedence layers: per-run overrides $\succ$ repository-level \texttt{.epac.yaml} $\succ$ global plugin settings.
+
+\subsection{Mechanical Guardrails and Workspace Isolation}
+Every spawned LLM worker (\texttt{hermes chat --oneshot --format stream-json}) inherits role metadata via environment variables (\texttt{EPAC\_RUN\_ID}, \texttt{EPAC\_ROLE}, \texttt{EPAC\_WORKSPACE}) and executes under EPAC's host \texttt{pre\_tool\_call} and \texttt{post\_tool\_call} hooks (\texttt{epac/guard.py}). Let $\tau = (\text{tool}, \text{args})$ be an attempted tool invocation by role $r$:
+\begin{equation}
+  \textsc{Allow}(r, \tau) \iff
+  \begin{cases}
+    \text{false} & \text{if } \text{tool} \in \{\texttt{epac\_start}, \texttt{epac\_steer}, \texttt{epac\_inspect}\}, \\
+    \text{ReadOnly}(\tau) & \text{if } r \in \{P, C\}, \\
+    \text{InWorktree}(\tau, \mathcal{W}_{\text{run}}) \land \neg\text{ProtectedCI}(\tau) \land \neg\text{RemoteGit}(\tau) & \text{if } r = A.
+  \end{cases}
+\end{equation}
+Thus Planners and Critics are mechanically incapable of modifying files or running mutating shell commands, Actors cannot escape their isolated git worktree branch (\texttt{epac/<run\_id>/<slug>}) or alter \texttt{.github/workflows} or push to remotes prior to Expert sign-off, and no worker can recursively spawn nested EPAC runs. Every executed tool call appends a structured event to \texttt{audit.jsonl}.
+
+For non-git domains (such as contract review, technical writing, or research synthesis), EPAC automatically switches to the \texttt{doc} track, storing sequential drafts (\texttt{iter-1.md}, \texttt{iter-2.md}, \dots) and supplying real unified redline diffs to the Critic.
+
+\subsection{Zero-Token Real-Time Observability and Tracing}
+Multi-pass background loops fail operationally when users cannot see what workers are doing. EPAC derives full real-time observability with \emph{zero extra LLM calls}:
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Streaming Worker Telemetry (\texttt{live.json}).} As \texttt{HermesAgentRunner} consumes JSONL events from each worker subprocess, \texttt{LiveTracker} atomically publishes active phase, elapsed timing, rolling tool-call summaries, and text previews while archiving phase-keyed logs (\texttt{logs/\{phase\}\_c\{cycle\}\_r\{round\}.jsonl}) and exact prompts (\texttt{prompts/\{phase\}\_c\{cycle\}\_r\{round\}.md}) so \texttt{plan\_critique} and \texttt{output\_critique} artifacts never collide.
+  \item \textbf{Unified BPMN Graph and Cascading Gantt Waterfall (\texttt{epac/trace.py}).} Exposed via the \texttt{plugin.epac.trace} RPC to Hermes Desktop (\texttt{desktop/plugin.js}), the trace builder reconstructs: (a) an interactive five-node BPMN SVG displaying per-node pass counts, cumulative durations, active edges, and loopback counts (\texttt{refine}, \texttt{replan}, \texttt{steer}); (b) a cascading Gantt execution-trace waterfall computed over \emph{active execution time} (preventing multi-hour human pauses from collapsing sub-minute model spans) with quarter-axis gridlines and per-tool mini waterfall bars; (c) correlated \texttt{tool\_use}/\texttt{tool\_result} pairs with exact arguments, millisecond durations, and output previews; and (d) automated Plan Task Progress derived by matching planned \texttt{task.files} against real git deltas and live \texttt{write\_file}/\texttt{patch} touches.
+\end{enumerate}
+
+\section{Illustrative Execution Trace and System Telemetry}
+\label{sec:casestudy}
+
+To illustrate EPAC's end-to-end runtime behavior without extrapolating unsupported benchmark claims, Table~\ref{tab:trace} reports verified persisted telemetry from a single complete end-to-end \texttt{code}-track execution (\texttt{run\_id = a7a52e6e}, task: synthesizing a self-contained single-file HTML5 Canvas arcade game, \emph{Orbital Drift}, with 60\,fps delta-time physics, HiDPI scaling, procedural Web Audio SFX, progressive asteroid waves, persistent high scores, and automated verification). The run used a classic seat roster: human Expert, cross-family frontier LLM Planner/Actor, and an independent frontier Critic model on a separate provider family.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Verified stage-by-stage execution telemetry from a single end-to-end EPAC run (\texttt{a7a52e6e}, \emph{Orbital Drift}). Total active execution time: 666.95\,s (11m\,07s); total tokens: 2,723,060 (93\% prompt cache hit rate on Actor).}
+\label{tab:trace}
+\begin{tabular}{@{}llrrrl@{}}
+\toprule
+\textbf{Phase / Event} & \textbf{Node} & \textbf{Duration} & \textbf{Waterfall} & \textbf{Tools} & \textbf{Outcome / Transition} \\
+\midrule
+Expert Guidance v1 & Expert & 0.0\,s & 0.0\% ($\diamond$) & 0 & Pinned verbatim North Star \\
+Planner $\cdot$ pass 1 & Planner & 75.6\,s & 0.0--11.3\% & 3 & Drafted 6-task architecture \\
+Plan Critic $\cdot$ r1 & Plan Critic & 53.0\,s & 11.3--19.3\% & 22 & \textsc{Refine} (2 \textsc{MustFix} gaps) \\
+Planner $\cdot$ pass 2 & Planner & 82.8\,s & 19.3--31.7\% & 8 & Resolved both \textsc{MustFix} items \\
+Plan Critic $\cdot$ r2 & Plan Critic & 42.2\,s & 31.7--38.0\% & 4 & \textsc{Satisfied} (12/12 checks) \\
+Transient Fault & Engine & 0.0\,s & 38.0\% ($\diamond$) & 0 & Recorded \texttt{failed\_phase = acting} \\
+1-Click Retry & Actor & 0.0\,s & 38.0\% ($\diamond$) & 0 & Resumed without discarding Plan r2 \\
+Actor $\cdot$ pass 1 & Actor & 311.2\,s & 38.0--84.7\% & 21 & +2,155 lines (2 files, 6/6 tasks) \\
+Output Critic $\cdot$ r1 & Output Critic & 102.1\,s & 84.7--100.0\% & 22 & \textsc{Satisfied} (14/14 checks) \\
+Expert Ship & Expert & 0.0\,s & 100.0\% ($\diamond$) & 0 & Merged worktree branch to \texttt{main} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three structural observations emerge directly from this trace:
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Pre-execution defect capture.} Plan Critic round 1 invoked 22 read-only inspection calls and flagged two concrete blocking defects (including an input-key state collision and HiDPI resize handling) \emph{before} the Actor wrote a single line of code. Resolving them during planning enabled Actor pass 1 to satisfy all 14 Output Critic verification checks on its first implementation pass.
+  \item \textbf{Cost amortization via persistent Actor sessions.} Although Actor execution processed 1.84M cumulative input/output tokens across 21 tool turns, persistent session reuse achieved a 93\% prompt cache hit rate, substantially reducing effective inference cost.
+  \item \textbf{Resilient fault recovery.} When an external runtime fault interrupted Actor startup, durable state persistence allowed a single-click retry directly at \texttt{acting}, preserving the already-approved Plan r2 and all prior Critic provenance.
+\end{enumerate}
+
+\section{Discussion, Threats to Validity, and Evaluation Protocol}
+\label{sec:discussion}
+
+\subsection{Trade-Offs and Limitations}
+EPAC deliberately trades additional wall-clock latency and token spend for structured defect reduction and provenance. On trivial single-line edits, invoking Planner, Plan Critic, Actor, and Output Critic is unnecessary overhead; EPAC targets medium-to-high complexity tasks where architectural mistakes, subtle edge cases, or unverified assumptions carry material cost. Second, Critic competence bounds achievable quality: a weak or overly permissive Critic can fail to catch subtle logic errors, making model diversity and real test/scanner grounding critical. Third, because this paper presents an architectural formalization and single-trace operational telemetry rather than a multi-task controlled benchmark study, quantitative claims about average pass-rate improvement over compute-matched single-agent baselines remain to be established empirically.
+
+\subsection{Proposed Controlled Evaluation Protocol}
+Following the methodological guidelines of Huang et al.~\cite{huang2024cannot}—in particular, controlling for equalized inference compute and avoiding oracle stopping leaks—we outline a rigorous benchmark protocol for future empirical evaluation of EPAC:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Tasks.} Multi-file software repositories (SWE-bench Verified subsets and greenfield specification tasks with hidden test suites) paired with non-code contract-redline and technical-synthesis rubrics graded blind by domain experts.
+  \item \textbf{Compute-Matched Baselines.} (1) Single-agent ReAct baseline, (2) Best-of-$N$ / self-consistency sampling matched to EPAC's average token budget, (3) single-model Actor--Critic without pre-execution Plan Critique, and (4) full cross-model EPAC with Plan Critique and stall-driven \textsc{Replan}.
+  \item \textbf{Metrics.} Hidden test pass rate, static security defect density (SARIF error counts), defect capture rate at \texttt{plan\_critique} vs.~\texttt{output\_critique}, total cached vs.~uncached token cost, wall-clock duration, and human review time to sign-off.
+\end{itemize}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Single-agent prompting leaves output quality hostage to an agent's ability to audit its own crowded trajectory, while rigid enterprise gate pipelines deter everyday adoption. EPAC reconciles both tensions by embedding four strictly bounded, hot-swappable human-or-LLM roles into a native Hermes Agent plugin with Critic refinement at every stage, fingerprint-driven \textsc{Replan} convergence, host-enforced mechanical tool guards, isolated git and document workspaces, and zero-token BPMN and Gantt waterfall observability. By turning independent critique, real workspace verification, and full execution forensics into the path of least resistance, EPAC provides a practical foundation for trustworthy multi-model agentic engineering.
+
+\begin{thebibliography}{12}
+
+\bibitem{du2024debate}
+Y.~Du, S.~Li, A.~Torralba, J.~B. Tenenbaum, and I.~Mordatch.
+\newblock Improving factuality and reasoning in language models through multiagent debate.
+\newblock In \emph{Proceedings of the 41st International Conference on Machine Learning (ICML)}, 2024. arXiv:2305.14325.
+
+\bibitem{gao2026pacman3d}
+J.~Gao and S.~Juluri.
+\newblock From idea to co-creation: A planner--actor--critic framework for agent augmented 3D modeling.
+\newblock \emph{arXiv preprint arXiv:2601.05016}, 2026.
+
+\bibitem{gou2024critic}
+Z.~Gou, Z.~Shao, Y.~Gong, Y.~Shen, Y.~Yang, N.~Duan, and W.~Chen.
+\newblock CRITIC: Large language models can self-correct with tool-interactive critiquing.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2024. arXiv:2305.11738.
+
+\bibitem{hong2024metagpt}
+S.~Hong, M.~Zhuge, J.~Chen, X.~Zheng, Y.~Cheng, C.~Zhang, J.~Wang, Z.~Wang, S.~K.~S. Yau, Z.~Lin, L.~Zhou, C.~Ran, L.~Xiao, C.~Wu, and J.~Schmidhuber.
+\newblock MetaGPT: Meta programming for a multi-agent collaborative framework.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2024. arXiv:2308.00352.
+
+\bibitem{huang2024cannot}
+J.~Huang, X.~Chen, S.~Mishra, H.~S. Zheng, A.~W. Yu, X.~Song, and D.~Zhou.
+\newblock Large language models cannot self-correct reasoning yet.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2024. arXiv:2310.01798.
+
+\bibitem{konda1999actor}
+V.~R. Konda and J.~N. Tsitsiklis.
+\newblock Actor-critic algorithms.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~12, pp.~1008--1014, 1999.
+
+\bibitem{lyu2019pacman}
+D.~Lyu, F.~Yang, B.~Liu, and S.~Gustafson.
+\newblock A human-centered data-driven planner-actor-critic architecture via logic programming.
+\newblock In \emph{Proceedings of the 35th International Conference on Logic Programming (ICLP)}, EPTCS 306, pp.~182--195, 2019. arXiv:1909.09209.
+
+\bibitem{madaan2023selfrefine}
+A.~Madaan, N.~Tandon, P.~Gupta, S.~Hallinan, L.~Gao, S.~Wiegreffe, U.~Alon, N.~Dziri, S.~Prabhumoye, Y.~Yang, S.~Gupta, B.~P. Majumder, K.~Hermann, S.~Welleck, A.~Yazdanbakhsh, and P.~Clark.
+\newblock Self-Refine: Iterative refinement with self-feedback.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2023. arXiv:2303.17651.
+
+\bibitem{mcaleese2024criticgpt}
+N.~McAleese, R.~M. Pokorny, J.~F. Ceron~Uribe, E.~Nitishinskaya, M.~Trebacz, and J.~Leike.
+\newblock LLM critics help catch LLM bugs.
+\newblock \emph{arXiv preprint arXiv:2407.00215}, 2024.
+
+\bibitem{shinn2023reflexion}
+N.~Shinn, F.~Cassano, E.~Berman, A.~Gopinath, K.~Narasimhan, and S.~Yao.
+\newblock Reflexion: Language agents with verbal reinforcement learning.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2023. arXiv:2303.11366.
+
+\bibitem{wu2024autogen}
+Q.~Wu, G.~Bansal, J.~Zhang, Y.~Wu, B.~Li, E.~Zhu, L.~Jiang, X.~Zhang, S.~Zhang, J.~Liu, A.~H. Awadallah, R.~W. White, D.~Burger, and C.~Wang.
+\newblock AutoGen: Enabling next-gen LLM applications via multi-agent conversation.
+\newblock In \emph{Conference on Language Modeling (COLM)}, 2024. arXiv:2308.08155.
+
+\bibitem{yao2023react}
+S.~Yao, J.~Zhao, D.~Yu, N.~Du, I.~Shafran, K.~Narasimhan, and Y.~Cao.
+\newblock ReAct: Synergizing reasoning and acting in language models.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2023. arXiv:2210.03629.
+
+\end{thebibliography}
+
+\end{document}
