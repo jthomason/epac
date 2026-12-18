@@ -787,6 +787,12 @@ class EPACEngine:
         if act == "steer" and state.cycle < 3 and note:
             self._start_next_cycle(state, note, source="llm_expert", performer=cfg.display_name)
             return state
+        if not state.outputs:
+            return self._fail(
+                state,
+                f"LLM Expert cannot ship run {state.run_id} with zero Actor outputs "
+                f"(cycle {state.cycle}, action={act!r}; planning never reached Actor execution).",
+            )
         return self.ship_run(state.run_id, mode="branch", notes=note or f"Approved by LLM Expert ({cfg.display_name})")
 
     # ── Transition helpers ───────────────────────────────────────────────────
